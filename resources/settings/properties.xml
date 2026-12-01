@@ -1,0 +1,5 @@
+<properties>
+    <property id="SpecialDates" type="boolean">true</property>
+    <property id="BirthDay" type="number">2</property>
+    <property id="BirthMonth" type="number">7</property>
+</properties>

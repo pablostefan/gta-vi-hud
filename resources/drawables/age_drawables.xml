@@ -1,0 +1,12 @@
+<drawables>
+    <bitmap id="Age0" filename="age_0.png"/>
+    <bitmap id="Age1" filename="age_1.png"/>
+    <bitmap id="Age2" filename="age_2.png"/>
+    <bitmap id="Age3" filename="age_3.png"/>
+    <bitmap id="Age4" filename="age_4.png"/>
+    <bitmap id="Age5" filename="age_5.png"/>
+    <bitmap id="Age6" filename="age_6.png"/>
+    <bitmap id="Age7" filename="age_7.png"/>
+    <bitmap id="Age8" filename="age_8.png"/>
+    <bitmap id="Age9" filename="age_9.png"/>
+</drawables>

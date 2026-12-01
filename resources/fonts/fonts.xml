@@ -1,0 +1,6 @@
+<fonts>
+    <font id="Label" filename="barlow_label.fnt" antialias="true"/>
+    <font id="Tape" filename="barlow_tape.fnt" antialias="true"/>
+    <font id="Hr" filename="barlow_hr.fnt" antialias="true"/>
+    <font id="Small" filename="barlow_small.fnt" antialias="true"/>
+</fonts>

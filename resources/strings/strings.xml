@@ -1,0 +1,38 @@
+<strings>
+    <string id="AppName">Costa Neon</string>
+
+    <string id="AccentTitle">Cor de destaque</string>
+    <string id="ColorOrange">Laranja</string>
+    <string id="ColorBlue">Azul</string>
+    <string id="ColorGreen">Verde</string>
+    <string id="ColorPink">Rosa</string>
+    <string id="ColorYellow">Amarelo</string>
+
+    <string id="ShowSecondsTitle">Mostrar segundos</string>
+    <string id="TopFieldTitle">Dado de cima</string>
+    <string id="LeftFieldTitle">Dado da esquerda</string>
+    <string id="RightFieldTitle">Dado da direita</string>
+
+    <string id="FieldSteps">Passos</string>
+    <string id="FieldHeartRate">Frequencia cardiaca</string>
+    <string id="FieldBattery">Bateria</string>
+    <string id="FieldBodyBattery">Body Battery</string>
+    <string id="FieldWeather">Temperatura</string>
+    <string id="FieldCalories">Calorias</string>
+    <string id="SpecialDatesTitle">Temas de datas especiais (Natal, Ano Novo, aniversário)</string>
+    <string id="BirthDayTitle">Dia do seu aniversário</string>
+    <string id="BirthDayPrompt">Dia (1 a 31)</string>
+    <string id="BirthMonthTitle">Mês do seu aniversário</string>
+    <string id="M1">Janeiro</string>
+    <string id="M2">Fevereiro</string>
+    <string id="M3">Março</string>
+    <string id="M4">Abril</string>
+    <string id="M5">Maio</string>
+    <string id="M6">Junho</string>
+    <string id="M7">Julho</string>
+    <string id="M8">Agosto</string>
+    <string id="M9">Setembro</string>
+    <string id="M10">Outubro</string>
+    <string id="M11">Novembro</string>
+    <string id="M12">Dezembro</string>
+</strings>
