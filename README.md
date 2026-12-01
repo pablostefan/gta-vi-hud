@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/loja/banner-vice-hud-vi.svg" alt="Vice HUD VI — Mostrador animado para Garmin vívoactive 6" width="100%" />
+  <img src="docs/loja/banner-gta-vi-hud.svg" alt="GTA VI HUD — Mostrador animado para Garmin vívoactive 6" width="100%" />
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
   <a href="#-ambiente-build-e-pipeline"><strong>Build & Pipeline</strong></a>
 </p>
 
-> **Vice HUD VI** é um mostrador animado Connect IQ escrito em **Monkey C** para o **Garmin vívoactive 6** (`vivoactive6` · 390×390 AMOLED · SDK 9.3.0). Une animação contínua a **10 fps**, HUD inspirado em jogos de mundo aberto, **6 cenas sazonais automáticas** e **modo estresse reativo (≥ 75)** — estruturado em **7 camadas independentes** para manter o framerate liso com **0 repinturas de tela cheia por segundo**.
+> **GTA VI HUD** é um mostrador animado Connect IQ escrito em **Monkey C** para o **Garmin vívoactive 6** (`vivoactive6` · 390×390 AMOLED · SDK 9.3.0). Une animação contínua a **10 fps**, HUD inspirado em jogos de mundo aberto, **6 cenas sazonais automáticas** e **modo estresse reativo (≥ 75)** — estruturado em **7 camadas independentes** para manter o framerate liso com **0 repinturas de tela cheia por segundo**.
 
 ---
 
@@ -20,8 +20,8 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/loja/1-costa-neon.jpg" alt="Vice HUD VI — tema diário" width="240" /><br/>
-      <strong>Vice HUD VI</strong><br/>
+      <img src="docs/loja/1-costa-neon.jpg" alt="GTA VI HUD — tema diário" width="240" /><br/>
+      <strong>GTA VI HUD</strong><br/>
       <sub>Tema diário · Pôr do sol & minimapa dia/noite</sub>
     </td>
     <td align="center" width="33%">
@@ -66,7 +66,7 @@
   <tr>
     <td align="center" width="33%">
       <img src="docs/gifs/costa.gif" alt="Loop Vice HUD" width="220" /><br/>
-      <strong>Vice HUD VI</strong>
+      <strong>GTA VI HUD</strong>
     </td>
     <td align="center" width="33%">
       <img src="docs/gifs/terror.gif" alt="Loop Terror" width="220" /><br/>
@@ -123,7 +123,7 @@ Quando o estresse medido atinge **≥ 75** (ou com a opção *Simular estresse a
 
 | ID | Tema | Ativação automática | Loop (`.mmm`) | Item no minimapa (`_sec`) | Efeito de fundo (`_fxL`) |
 | :---: | --- | --- | --- | --- | --- |
-| `0` | **Vice HUD VI** | Todos os dias | `costaloop` | Viatura piscando | Luz de sirene atrás do prédio |
+| `0` | **GTA VI HUD** | Todos os dias | `costaloop` | Viatura piscando | Luz de sirene atrás do prédio |
 | `1` | **Modo Terror** | Sexta-feira 13 e 31/10 | `f13loop` | Fantasma | Filetes de sangue na borda superior |
 | `2` | **Especial Natal** | 24 e 25/12 | `natalloop` | Trenó com rena | Flocos de gelo nos cantos superiores |
 | `3` | **Réveillon** | 31/12 e 01/01 | `revloop` | Taça de champanhe | Bolhas subindo atrás do HUD |
