@@ -8,4 +8,7 @@
     <bitmap id="Map6" filename="map_6.png"/>
     <bitmap id="SirenR" filename="siren_r.png" dithering="none"/>
     <bitmap id="SirenB" filename="siren_b.png" dithering="none"/>
+    <bitmap id="Blood0" filename="blood_0.png" dithering="none"/>
+    <bitmap id="Blood1" filename="blood_1.png" dithering="none"/>
+    <bitmap id="Blood2" filename="blood_2.png" dithering="none"/>
 </drawables>

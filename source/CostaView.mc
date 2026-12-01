@@ -48,6 +48,8 @@ class CostaView extends WatchUi.WatchFace {
     private var _hrL as WatchUi.Layer?;
     private var _fxL as WatchUi.Layer?;
     private var _fxKey as String = "";
+    private var _blood as WatchUi.BitmapResource?;
+    private var _bloodSt as Number = -1;
     private var _hot as Boolean = false;
     private var _sirR as WatchUi.BitmapResource?;
     private var _sirB as WatchUi.BitmapResource?;
@@ -567,7 +569,7 @@ class CostaView extends WatchUi.WatchFace {
         if (l == null) {
             return;
         }
-        var k = _hot ? _scene.toString() + "|" + sec : "off";
+        var k = _hot ? _scene.toString() + "|" + (_scene == 1 ? (sec % 12) / 4 : sec) : "off";
         if (k.equals(_fxKey)) {
             return;
         }
@@ -615,8 +617,19 @@ class CostaView extends WatchUi.WatchFace {
                     dc.drawLine(px[i] - 35, py[i], px[i] - 35 + (pr[i] * Math.cos(a)).toNumber(), py[i] + (pr[i] * Math.sin(a)).toNumber());
                 }
             }
+        } else if (_scene == 1) {
+            // respingos de sangue no topo; troca de imagem a cada 4 s (escorrendo)
+            l.setLocation(35, 0);
+            var st = (sec % 12) / 4;
+            // so uma imagem na memoria por vez
+            if (_blood == null || _bloodSt != st) {
+                _blood = null;
+                _blood = WatchUi.loadResource(st == 0 ? Rez.Drawables.Blood0 : st == 1 ? Rez.Drawables.Blood1 : Rez.Drawables.Blood2) as WatchUi.BitmapResource;
+                _bloodSt = st;
+            }
+            dc.drawBitmap(0, 0, _blood as WatchUi.BitmapResource);
         } else {
-            // filetes escorrendo da borda de cima: sangue (terror) ou cera de vela (aniversario)
+            // filetes escorrendo da borda de cima: cera de vela (aniversario)
             l.setLocation(35, 0);
             var blood = _scene == 1;
             var dx = blood ? [128, 150, 176, 232, 268] : [132, 178, 226, 262, 0];
