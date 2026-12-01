@@ -52,7 +52,7 @@ Blue or pink from your Garmin profile, with outlined balloons showing your age. 
 
 <img src="docs/gifs/aniversario.gif" width="550" alt="Birthday, normal and stress">
 
-<p><img src="docs/img/aniversario-rosa.jpg" width="260" alt="Birthday, pink"></p>
+<img src="docs/gifs/aniversario-rosa.gif" width="550" alt="Birthday pink, normal and stress">
 
 ## Settings / Configurações
 
