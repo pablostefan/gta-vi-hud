@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="#-vídeo-de-prévia"><strong>Vídeo (1080p)</strong></a> &nbsp;·&nbsp;
   <a href="#-galeria-da-loja"><strong>Galeria</strong></a> &nbsp;·&nbsp;
   <a href="#-animações-em-tempo-real"><strong>GIFs ao vivo</strong></a> &nbsp;·&nbsp;
   <a href="#-arquitetura-de-renderização"><strong>Arquitetura (7 camadas)</strong></a> &nbsp;·&nbsp;
@@ -15,12 +16,24 @@
 
 ---
 
+## 🎬 Vídeo de prévia
+
+<p align="center">
+  <a href="docs/loja/gta-vi-hud-preview.mp4">
+    <img src="docs/loja/video-preview-thumb.jpg" alt="Assistir vídeo de prévia do GTA VI HUD (1080p · 28s)" width="88%" />
+  </a>
+  <br/>
+  <a href="docs/loja/gta-vi-hud-preview.mp4"><strong>▶ Assistir vídeo de prévia em Full HD (1080p · 30 fps · 28 s com trilha synthwave)</strong></a>
+</p>
+
+---
+
 ## 📸 Galeria da loja
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/loja/1-costa-neon.jpg" alt="GTA VI HUD — tema diário" width="240" /><br/>
+      <img src="docs/loja/1-gta-vi-hud.jpg" alt="GTA VI HUD — tema diário" width="240" /><br/>
       <strong>GTA VI HUD</strong><br/>
       <sub>Tema diário · Pôr do sol & minimapa dia/noite</sub>
     </td>
@@ -65,7 +78,7 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/gifs/costa.gif" alt="Loop Vice HUD" width="220" /><br/>
+      <img src="docs/gifs/costa.gif" alt="Loop GTA VI HUD" width="220" /><br/>
       <strong>GTA VI HUD</strong>
     </td>
     <td align="center" width="33%">
@@ -184,7 +197,7 @@ Quando o estresse medido atinge **≥ 75** (ou com a opção *Simular estresse a
 ~/.local/bin/ciqkit sim launch vivoactive6
 
 # Gerar pacote .iq para envio na Connect IQ Store
-~/.local/bin/ciqkit export dist/vice-hud-vi.iq
+~/.local/bin/ciqkit export dist/gta-vi-hud.iq
 ```
 
 ### Converter um GIF em animação `.mmm`
