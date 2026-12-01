@@ -2,4 +2,7 @@
     <property id="SpecialDates" type="boolean">true</property>
     <property id="BirthDay" type="number">2</property>
     <property id="BirthMonth" type="number">7</property>
+    <property id="HudStyle" type="number">1</property>
+    <property id="PreviewScene" type="number">-1</property>
+    <property id="ForceStress" type="boolean">false</property>
 </properties>

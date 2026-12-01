@@ -1,0 +1,11 @@
+<drawables>
+    <bitmap id="Map0" filename="map_0.png"/>
+    <bitmap id="Map1" filename="map_1.png"/>
+    <bitmap id="Map2" filename="map_2.png"/>
+    <bitmap id="Map3" filename="map_3.png"/>
+    <bitmap id="Map4" filename="map_4.png"/>
+    <bitmap id="Map5" filename="map_5.png"/>
+    <bitmap id="Map6" filename="map_6.png"/>
+    <bitmap id="SirenR" filename="siren_r.png" dithering="none"/>
+    <bitmap id="SirenB" filename="siren_b.png" dithering="none"/>
+</drawables>

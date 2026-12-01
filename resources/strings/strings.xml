@@ -35,4 +35,16 @@
     <string id="M10">Outubro</string>
     <string id="M11">Novembro</string>
     <string id="M12">Dezembro</string>
+    <string id="ForceStressTitle">Simular estresse alto (teste)</string>
+    <string id="PreviewTitle">Visualizar tema (teste)</string>
+    <string id="PvAuto">Automático (pela data)</string>
+    <string id="PvNormal">Normal</string>
+    <string id="PvHorror">Sexta 13 / Halloween</string>
+    <string id="PvNatal">Natal</string>
+    <string id="PvRev">Ano Novo</string>
+    <string id="PvNivM">Aniversário (azul)</string>
+    <string id="PvNivF">Aniversário (rosa)</string>
+    <string id="HudTitle">Estilo dos dados</string>
+    <string id="HudBars">Mapa + barras curvas</string>
+    <string id="HudSpeedo">Mapa + FUEL/NOS</string>
 </strings>

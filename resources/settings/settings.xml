@@ -21,4 +21,24 @@
             <listEntry value="12">@Strings.M12</listEntry>
         </settingConfig>
     </setting>
+    <setting propertyKey="@Properties.HudStyle" title="@Strings.HudTitle">
+        <settingConfig type="list">
+            <listEntry value="1">@Strings.HudSpeedo</listEntry>
+            <listEntry value="0">@Strings.HudBars</listEntry>
+        </settingConfig>
+    </setting>
+    <setting propertyKey="@Properties.PreviewScene" title="@Strings.PreviewTitle">
+        <settingConfig type="list">
+            <listEntry value="-1">@Strings.PvAuto</listEntry>
+            <listEntry value="0">@Strings.PvNormal</listEntry>
+            <listEntry value="1">@Strings.PvHorror</listEntry>
+            <listEntry value="2">@Strings.PvNatal</listEntry>
+            <listEntry value="3">@Strings.PvRev</listEntry>
+            <listEntry value="4">@Strings.PvNivM</listEntry>
+            <listEntry value="5">@Strings.PvNivF</listEntry>
+        </settingConfig>
+    </setting>
+    <setting propertyKey="@Properties.ForceStress" title="@Strings.ForceStressTitle">
+        <settingConfig type="boolean"/>
+    </setting>
 </settings>

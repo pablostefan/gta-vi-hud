@@ -22,6 +22,7 @@ class CostaView extends WatchUi.WatchFace {
     // Cena: 0 Costa, 1 terror (sexta 13 / Halloween), 2 Natal, 3 Reveillon, 4 niver masc., 5 niver fem.
     // DEBUG_SCENE >= 0 forca uma cena (so para testar no simulador).
     private const DEBUG_SCENE = -1;
+    private const DEBUG_KEY = false; // so para previas: HUD sobre fundo magenta
     // Paletas das datas especiais, na ordem Natal, Reveillon, niver masc., niver fem.
     private const FX_ACC = [0x2EE86A, 0xFFD23F, 0x4CC3FF, 0xFF3D9A];
     private const FX_MAP = [0x06180C, 0x0C0A04, 0x04101E, 0x14061E];
@@ -42,7 +43,31 @@ class CostaView extends WatchUi.WatchFace {
     private var _fSmall as WatchUi.FontResource?;
     private var _anim as WatchUi.AnimationLayer?;
     private var _hud as WatchUi.Layer?;
+    private var _sec as WatchUi.Layer?;
+    private var _hudKey as String = "";
+    private var _hrL as WatchUi.Layer?;
+    private var _fxL as WatchUi.Layer?;
+    private var _fxKey as String = "";
+    private var _hot as Boolean = false;
+    private var _sirR as WatchUi.BitmapResource?;
+    private var _sirB as WatchUi.BitmapResource?;
+    private var _starL as WatchUi.Layer?;
+    private var _ageL as WatchUi.Layer?;
+    private var _hrKey as String = "";
+    private var _starKey as String = "";
+    private var _ageKey as String = "";
+    private var _dataKey as String = "";
+    private var _ageBmp as Array<WatchUi.BitmapResource> = [];
     private var _tapeBmp as Graphics.BufferedBitmap?;
+    private var _tapeRot as Graphics.BufferedBitmap?;
+    private var _map as WatchUi.BitmapResource?;
+    private var _mapScene as Number = -1;
+    private var _fHr as WatchUi.FontResource?;
+    private var _fAod as WatchUi.FontResource?;
+    private var _tapeKey as String = "";
+    private var _cMin as Number = -1;
+    private var _cTemp as String = "--\u00b0";
+    private var _cBB as Number = 0;
     private var _sleeping as Boolean = false;
     private var _awakeTicks as Number = 0;
     private var _f13 as Boolean = false;
@@ -61,6 +86,14 @@ class CostaView extends WatchUi.WatchFace {
             _f13 = _scene == 1;
             _anim = newScene();
             _hud = new WatchUi.Layer({:locX => 0, :locY => 0, :width => 390, :height => 390});
+            // Segundos numa camada pequena: so ela e redesenhada a cada segundo.
+            _sec = new WatchUi.Layer({:locX => 150, :locY => 278, :width => 90, :height => 90});
+            // Outras partes que mudam toda hora tambem ganham camadas pequenas.
+            // Easter egg do estresse alto: detalhe discreto do tema, atras da HUD.
+            _fxL = new WatchUi.Layer({:locX => 35, :locY => 0, :width => 320, :height => 150});
+            _hrL = new WatchUi.Layer({:locX => 74, :locY => 276, :width => 90, :height => 34});
+            _starL = new WatchUi.Layer({:locX => 110, :locY => 69, :width => 134, :height => 36});
+            _ageL = new WatchUi.Layer({:locX => 288, :locY => 218, :width => 92, :height => 96});
         }
     }
 
@@ -73,6 +106,10 @@ class CostaView extends WatchUi.WatchFace {
     private function pickScene() as Number {
         if (DEBUG_SCENE >= 0) {
             return DEBUG_SCENE;
+        }
+        var pv = prop("PreviewScene", -1);
+        if (pv >= 0 && pv <= 5) {
+            return pv;
         }
         var i = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
         var d = i.day as Number;
@@ -120,6 +157,7 @@ class CostaView extends WatchUi.WatchFace {
 
     // Chamado quando as configuracoes mudam no celular.
     function onSettings() as Void {
+        resetKeys();
         syncScene();
         playLoop();
         WatchUi.requestUpdate();
@@ -133,10 +171,13 @@ class CostaView extends WatchUi.WatchFace {
         }
         _scene = sc;
         _f13 = sc == 1;
+        _tapeKey = "";
         _hal = [];
         _halc = [];
         _fxd = [];
         _fxc = [];
+        _ageBmp = [];
+        resetKeys();
         var old = _anim;
         if (old != null) {
             old.stop();
@@ -163,13 +204,24 @@ class CostaView extends WatchUi.WatchFace {
         var a = _anim;
         var h = _hud;
         if (a != null && h != null) {
-            addLayer(a);
+            if (!DEBUG_KEY) {
+                addLayer(a);
+            }
+            var fl = _fxL;
+            if (fl != null) {
+                addLayer(fl);
+            }
             addLayer(h);
+            var ls = smallLayers();
+            for (var i = 0; i < ls.size(); i++) {
+                addLayer(ls[i]);
+            }
         } else {
             _bg = WatchUi.loadResource(Rez.Drawables.CostaBg) as WatchUi.BitmapResource;
         }
         if (Graphics has :createBufferedBitmap) {
             _tapeBmp = Graphics.createBufferedBitmap({:width => 196, :height => 42}).get() as Graphics.BufferedBitmap;
+            _tapeRot = Graphics.createBufferedBitmap({:width => 220, :height => 60}).get() as Graphics.BufferedBitmap;
         }
         var t = [Rez.Drawables.Time0, Rez.Drawables.Time1, Rez.Drawables.Time2, Rez.Drawables.Time3, Rez.Drawables.Time4,
                  Rez.Drawables.Time5, Rez.Drawables.Time6, Rez.Drawables.Time7, Rez.Drawables.Time8, Rez.Drawables.Time9,
@@ -187,6 +239,8 @@ class CostaView extends WatchUi.WatchFace {
         _fLabel = WatchUi.loadResource(Rez.Fonts.Label) as WatchUi.FontResource;
         _fTape = WatchUi.loadResource(Rez.Fonts.Tape) as WatchUi.FontResource;
         _fSmall = WatchUi.loadResource(Rez.Fonts.Small) as WatchUi.FontResource;
+        _fHr = WatchUi.loadResource(Rez.Fonts.Hr) as WatchUi.FontResource;
+        _fAod = WatchUi.loadResource(Rez.Fonts.AodTime) as WatchUi.FontResource;
     }
 
     function onEnterSleep() as Void {
@@ -195,18 +249,26 @@ class CostaView extends WatchUi.WatchFace {
         if (a != null) {
             a.setVisible(false);
         }
+        showSmall(false);
+        resetKeys();
         WatchUi.requestUpdate();
     }
 
     function onExitSleep() as Void {
         _sleeping = false;
         _awakeTicks = 0;
+        resetKeys();
+        showSmall(true);
         syncScene();
         playLoop();
         WatchUi.requestUpdate();
     }
 
     function onUpdate(viewDc as Graphics.Dc) as Void {
+        if (DEBUG_KEY) {
+            viewDc.setColor(0xFF00FF, 0xFF00FF);
+            viewDc.clear();
+        }
         var h = _hud;
         var animated = _anim != null && h != null;
         var dc = viewDc;
@@ -230,6 +292,22 @@ class CostaView extends WatchUi.WatchFace {
         var dMon = info.month as Number;
         var friday13 = animated ? _f13 : (dDay == 13 && dDow == 6) || (dDay == 31 && dMon == 10) || DEBUG_SCENE == 1;
 
+        // Com animacao: a camada grande so e redesenhada quando algum dado muda,
+        // para nao roubar tempo dos quadros da animacao a cada segundo.
+        if (animated && !_sleeping) {
+            _theme = friday13;
+            _hot = stressNow(ActivityMonitor.getInfo()) >= 75;
+            drawSecLayer(clock.sec);
+            drawSmallLayers(clock.sec);
+            drawFxLayer(clock.sec);
+            var k = hudKey(timeStr);
+            if (k.equals(_hudKey)) {
+                _awakeTicks++;
+                return;
+            }
+            _hudKey = k;
+        }
+
         if (_sleeping || !animated) {
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
         } else {
@@ -251,7 +329,7 @@ class CostaView extends WatchUi.WatchFace {
         var am = ActivityMonitor.getInfo();
         var steps = am.steps != null ? am.steps as Number : 0;
         var goal = am.stepGoal != null ? am.stepGoal as Number : 10000;
-        var stress = am has :stressScore && am.stressScore != null ? am.stressScore as Number : 0;
+        var stress = stressNow(am);
 
         if (!animated) {
             drawAmbient(dc, clock.sec);
@@ -270,7 +348,9 @@ class CostaView extends WatchUi.WatchFace {
             drawCaption(dc, cashEnd + 6, 62, "Passos", pc(0x8DFF9E, 0xFFC27A, FX_ACC));
         }
 
-        drawStars(dc, stress, clock.sec);
+        if (!animated) {
+            drawStars(dc, stress, clock.sec);
+        }
         drawCaption(dc, 245, 88, "Estresse", _scene >= 2 ? 0xE4E4EE : tc(0xE9DDF5, 0xFFC27A));
 
         if (leet) {
@@ -284,18 +364,493 @@ class CostaView extends WatchUi.WatchFace {
         var tape = DIAS[dDow - 1] + " " + dDay.toString() + " " + MESES[dMon - 1];
         var hr = Activity.getActivityInfo();
         var hrVal = hr != null && hr.currentHeartRate != null ? (hr.currentHeartRate as Number).toString() : "--";
-        drawTape(dc, tape + "  ·  " + getTemp());
+        if (clock.min != _cMin) {
+            _cMin = clock.min;
+            _cTemp = getTemp();
+            _cBB = getBodyBattery();
+        }
+        drawTape(dc, tape + "  ·  " + _cTemp);
 
         if (!animated) {
             drawRadar(dc, 114, 314, 35, clock.sec);
+            drawPanel(dc, 162, stress, hrVal, am, clock.sec);
         } else {
-            drawSeconds(dc, 126, 314, clock.sec);
-        }
-        drawPanel(dc, 162, stress, hrVal, am, clock.sec);
-        if (_scene >= 4 && animated) {
-            drawAge(dc, clock.sec);
+            var kcal = am.calories != null ? am.calories as Number : 0;
+            var bat = System.getSystemStats().battery.toNumber();
+            if (prop("HudStyle", 0) == 1) {
+                drawHudSpeedo(dc, clock.sec, stress, hrVal, kcal, bat);
+            } else {
+                drawHudBars(dc, clock.sec, stress, hrVal, kcal, bat);
+            }
         }
 
+    }
+
+    // ---------- HUD novo: mapa central (H2 = barras curvas, F2 = velocimetro) ----------
+
+
+    private function mapBmp() as WatchUi.BitmapResource? {
+        var h = System.getClockTime().hour;
+        var k = (_scene == 0 && (h < 6 || h >= 18)) ? 6 : _scene;
+        if (_mapScene != k) {
+            var ids = [Rez.Drawables.Map0, Rez.Drawables.Map1, Rez.Drawables.Map2, Rez.Drawables.Map3,
+                       Rez.Drawables.Map4, Rez.Drawables.Map5, Rez.Drawables.Map6];
+            _map = WatchUi.loadResource(ids[k]) as WatchUi.BitmapResource;
+            _mapScene = k;
+        }
+        return _map;
+    }
+
+    // Texto com contorno escuro, como os numeros do jogo.
+    private function outText(dc as Graphics.Dc, x as Number, y as Number, f as WatchUi.FontResource?,
+                             text as String, color as Number, just as Number) as Void {
+        if (f == null) {
+            return;
+        }
+        var j = just | Graphics.TEXT_JUSTIFY_VCENTER;
+        dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x - 1, y, f, text, j);
+        dc.drawText(x + 1, y, f, text, j);
+        dc.drawText(x, y - 1, f, text, j);
+        dc.drawText(x + 1, y + 2, f, text, j);
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, y, f, text, j);
+    }
+
+    private function icoHeart(dc as Graphics.Dc, x as Number, y as Number, col as Number) as Void {
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x - 4, y - 2, 5);
+        dc.fillCircle(x + 4, y - 2, 5);
+        dc.fillPolygon([[x - 9, y], [x + 9, y], [x, y + 10]]);
+    }
+
+    private function icoBolt(dc as Graphics.Dc, x as Number, y as Number, col as Number) as Void {
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon([[x + 3, y - 10], [x - 5, y + 2], [x, y + 2], [x - 3, y + 10], [x + 6, y - 2], [x + 1, y - 2]]);
+    }
+
+    private function icoFlame(dc as Graphics.Dc, x as Number, y as Number) as Void {
+        dc.setColor(0xFF8A1E, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon([[x, y - 10], [x + 6, y - 2], [x + 6, y + 5], [x + 3, y + 8], [x - 3, y + 8], [x - 6, y + 5], [x - 6, y - 2]]);
+        dc.setColor(0xFFE07A, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y + 4, 3);
+    }
+
+    private function icoBat(dc as Graphics.Dc, x as Number, y as Number, col as Number) as Void {
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x, y - 4, 13, 8);
+        dc.fillRectangle(x + 13, y - 2, 2, 4);
+    }
+
+    // Minimapa 3D redondo (dia/noite), seta do jogador e distancia do dia.
+    private function drawMap(dc as Graphics.Dc, cx as Number, cy as Number, sec as Number, stress as Number) as Void {
+        var r = 29;
+        var m = mapBmp();
+        if (m != null) {
+            dc.drawBitmap(cx - r, cy - r, m);
+        }
+        var py = cy + 1;
+        dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon([[cx, py - 9], [cx + 8, py + 7], [cx, py + 3], [cx - 8, py + 7]]);
+        dc.setColor(0xFFFFFF, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon([[cx, py - 6], [cx + 5, py + 5], [cx, py + 2], [cx - 5, py + 5]]);
+        dc.setPenWidth(4);
+        dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(cx, cy, r + 1);
+        dc.setPenWidth(1);
+        // distancia de hoje (km), medida pelo relogio
+        var am = ActivityMonitor.getInfo();
+        var cm = am.distance != null ? am.distance as Number : 0;
+        var dm = cm / 10000;
+        var km = (dm / 10).toString() + "," + (dm % 10).toString() + " km";
+        dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(cx - 19, cy - r + 5, 38, 14, 4);
+        var fs = _fSmall;
+        if (fs != null) {
+            dc.setColor(0xFFFFFF, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, cy - r + 12, fs, km, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
+    }
+
+    // Arco e pilula dos segundos, na camada pequena por cima do mapa.
+    private function drawSecLayer(sec as Number) as Void {
+        var l = _sec;
+        if (l == null) {
+            return;
+        }
+        var dc = l.getDc();
+        if (dc == null) {
+            return;
+        }
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.clear();
+        var acc = pc(0x8DFF9E, 0xFF9A2E, FX_ACC);
+        var cx = 45;
+        var cy = 42;
+        if (sec > 0) {
+            dc.setColor(acc, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(3);
+            dc.drawArc(cx, cy, 35, Graphics.ARC_CLOCKWISE, 90, 90 - sec * 6);
+            dc.setPenWidth(1);
+        }
+        secPill(dc, cx, cy + 35, sec, acc);
+        if (_hot) {
+            var a = Math.toRadians((sec % 8) * 45);
+            mapItem(dc, cx + (15 * Math.cos(a)).toNumber(), cy + 6 + (8 * Math.sin(a)).toNumber(), sec);
+        }
+    }
+
+    // Estresse: Configuracao "Simular estresse alto" forca 90 para testar.
+    private function stressNow(am as ActivityMonitor.Info) as Number {
+        var f = Application.Properties.getValue("ForceStress");
+        if (f instanceof Boolean && f) {
+            return 90;
+        }
+        return am has :stressScore && am.stressScore != null ? am.stressScore as Number : 0;
+    }
+
+    // Item do tema rondando o jogador no minimapa (estresse alto).
+    private function mapItem(dc as Graphics.Dc, x as Number, y as Number, sec as Number) as Void {
+        var on = sec % 2 == 0;
+        if (_scene == 0) {
+            dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 7, y - 4, 15, 9);
+            dc.setColor(0xF5F5FA, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 6, y - 3, 13, 7);
+            dc.setColor(0x141828, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 2, y - 3, 5, 7);
+            dc.setColor(on ? 0xFF2832 : 0x5A0A14, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 1, y - 3, 3, 3);
+            dc.setColor(on ? 0x0A1E5A : 0x286EFF, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 1, y + 1, 3, 3);
+        } else if (_scene == 1) {
+            dc.setColor(0xF0F0EB, Graphics.COLOR_TRANSPARENT);
+            dc.fillCircle(x, y - 2, 5);
+            dc.fillRectangle(x - 5, y - 2, 11, 7);
+            dc.setColor(0x1E0000, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 3, y - 3, 2, 2);
+            dc.fillRectangle(x + 1, y - 3, 2, 2);
+        } else if (_scene == 2) {
+            dc.setColor(0xD21923, Graphics.COLOR_TRANSPARENT);
+            dc.fillPolygon([[x - 8, y], [x + 2, y], [x + 4, y - 4], [x + 4, y + 2], [x - 7, y + 3]]);
+            dc.setColor(0xF0C850, Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(x - 9, y + 5, x + 6, y + 5);
+            dc.setColor(0x78461E, Graphics.COLOR_TRANSPARENT);
+            dc.fillCircle(x + 9, y, 3);
+            dc.setColor(0xFF3232, Graphics.COLOR_TRANSPARENT);
+            dc.fillCircle(x + 12, y, 1);
+        } else if (_scene == 3) {
+            dc.setColor(0xFFD764, Graphics.COLOR_TRANSPARENT);
+            dc.fillPolygon([[x - 4, y - 6], [x + 4, y - 6], [x + 1, y], [x - 1, y]]);
+            dc.setColor(0xF0F0F0, Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(x, y, x, y + 5);
+            dc.drawLine(x - 3, y + 5, x + 4, y + 5);
+        } else {
+            dc.setColor(0xE63C96, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 5, y - 3, 11, 9);
+            dc.setColor(0xFFD75A, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x - 1, y - 3, 3, 9);
+            dc.fillRectangle(x - 5, y, 11, 2);
+            dc.drawCircle(x - 2, y - 5, 2);
+            dc.drawCircle(x + 2, y - 5, 2);
+        }
+    }
+
+    private function rimY(x as Number) as Number {
+        var d = x - 195;
+        return 195 - Math.sqrt(195 * 195 - d * d).toNumber();
+    }
+
+    // Detalhe discreto do tema com estresse alto (camada atras da HUD).
+    private function drawFxLayer(sec as Number) as Void {
+        var l = _fxL;
+        if (l == null) {
+            return;
+        }
+        var k = _hot ? _scene.toString() + "|" + sec : "off";
+        if (k.equals(_fxKey)) {
+            return;
+        }
+        _fxKey = k;
+        var dc = layerDc(l);
+        if (dc == null || !_hot) {
+            return;
+        }
+        if (_scene == 0) {
+            // luzinha de sirene atras do predio, alternando a cada segundo
+            l.setLocation(20, 225);
+            if (_sirR == null) {
+                _sirR = WatchUi.loadResource(Rez.Drawables.SirenR) as WatchUi.BitmapResource;
+                _sirB = WatchUi.loadResource(Rez.Drawables.SirenB) as WatchUi.BitmapResource;
+            }
+            var b = sec % 2 == 0 ? _sirR : _sirB;
+            if (b != null) {
+                dc.drawBitmap(0, 0, b);
+            }
+        } else if (_scene == 3) {
+            // bolhinhas de champanhe subindo
+            l.setLocation(35, 225);
+            dc.setColor(0xFFE28C, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(2);
+            var bx = [120, 160, 205, 240, 270];
+            var sp = [14, 10, 12, 9, 13];
+            var br = [3, 2, 3, 2, 2];
+            for (var i = 0; i < 5; i++) {
+                var y = 145 - ((sec + i * 3) * sp[i]) % 150;
+                dc.drawCircle(bx[i] - 35, y, br[i]);
+            }
+            dc.setPenWidth(1);
+        } else if (_scene == 2) {
+            // flocos de gelo se formando nos cantos de cima
+            l.setLocation(35, 0);
+            var px = [70, 320, 52, 338, 92, 298, 80, 310];
+            var py = [58, 58, 80, 80, 44, 44, 74, 74];
+            var pr = [7, 7, 5, 5, 5, 5, 4, 4];
+            var n = sec % 14;
+            if (n > 8) { n = 8; }
+            dc.setColor(0xDCEEFF, Graphics.COLOR_TRANSPARENT);
+            for (var i = 0; i < n; i++) {
+                for (var j = 0; j < 6; j++) {
+                    var a = j * Math.PI / 3;
+                    dc.drawLine(px[i] - 35, py[i], px[i] - 35 + (pr[i] * Math.cos(a)).toNumber(), py[i] + (pr[i] * Math.sin(a)).toNumber());
+                }
+            }
+        } else {
+            // filetes escorrendo da borda de cima: sangue (terror) ou cera de vela (aniversario)
+            l.setLocation(35, 0);
+            var blood = _scene == 1;
+            var dx = blood ? [128, 150, 176, 232, 268] : [132, 178, 226, 262, 0];
+            var dw = blood ? [4, 2, 3, 3, 2] : [5, 4, 5, 4, 0];
+            var dp = blood ? [0, 7, 3, 6, 1] : [0, 4, 2, 6, 0];
+            var wc = [0xFF96C8, 0xFFE178, 0x96D2FF, 0xFF96C8, 0];
+            for (var i = 0; i < 5; i++) {
+                if (dw[i] == 0) {
+                    continue;
+                }
+                var x = dx[i] - 35;
+                var y0 = rimY(dx[i]) - 2;
+                var w = dw[i];
+                var c = (sec + dp[i]) % 12;
+                var len = blood ? (c > 9 ? 9 : c) * (5 + w) : (c > 8 ? 8 : c) * 4;
+                dc.setColor(blood ? 0x69000A : wc[i], Graphics.COLOR_TRANSPARENT);
+                dc.fillEllipse(x, y0 + 1, w * 2, w + 1);
+                if (len > 0) {
+                    dc.setColor(blood ? 0x76000C : wc[i], Graphics.COLOR_TRANSPARENT);
+                    dc.fillPolygon([[x - w * 0.6, y0], [x + w * 0.6, y0], [x + w * 0.4, y0 + len], [x - w * 0.4, y0 + len]]);
+                    if (blood) {
+                        dc.setColor(0x8C0410, Graphics.COLOR_TRANSPARENT);
+                    }
+                    dc.fillCircle(x, y0 + len, w * 0.8 + 1);
+                }
+            }
+        }
+    }
+
+    private function nz(v as Number?) as String {
+        return v == null ? "-" : v.toString();
+    }
+
+    private function resetKeys() as Void {
+        _hudKey = "";
+        _hrKey = "";
+        _starKey = "";
+        _ageKey = "";
+        _dataKey = "";
+        _fxKey = "";
+    }
+
+    private function smallLayers() as Array<WatchUi.Layer> {
+        var out = [] as Array<WatchUi.Layer>;
+        var ls = [_sec, _hrL, _starL, _ageL];
+        for (var i = 0; i < ls.size(); i++) {
+            var l = ls[i];
+            if (l != null) {
+                out.add(l);
+            }
+        }
+        return out;
+    }
+
+    private function showSmall(on as Boolean) as Void {
+        var ls = smallLayers();
+        for (var i = 0; i < ls.size(); i++) {
+            ls[i].setVisible(on);
+        }
+        var fl = _fxL;
+        if (fl != null) {
+            fl.setVisible(on);
+        }
+    }
+
+    // Limpa a camada (transparente) so se o conteudo mudou; devolve o Dc ou null.
+    private function layerDc(l as WatchUi.Layer?) as Graphics.Dc? {
+        if (l == null) {
+            return null;
+        }
+        var dc = l.getDc();
+        if (dc != null) {
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+            dc.clear();
+        }
+        return dc;
+    }
+
+    // Frequencia cardiaca, estrelas de estresse e baloes: cada um na sua camada.
+    private function drawSmallLayers(sec as Number) as Void {
+        var hr = Activity.getActivityInfo();
+        var hrVal = hr != null && hr.currentHeartRate != null ? (hr.currentHeartRate as Number).toString() : "--";
+        var style = prop("HudStyle", 0);
+        var k = hrVal + style + _scene;
+        if (!k.equals(_hrKey)) {
+            _hrKey = k;
+            var l = _hrL;
+            if (l != null) {
+                if (style == 1) {
+                    l.setLocation(84, 324);
+                } else {
+                    l.setLocation(74, 276);
+                }
+            }
+            var dc = layerDc(l);
+            if (dc != null) {
+                if (style == 1) {
+                    icoHeart(dc, 12, 14, pc(PINK, 0xFF4A1A, FX_HEART));
+                    outText(dc, 24, 14, _fTape, hrVal, 0xFFFFFF, Graphics.TEXT_JUSTIFY_LEFT);
+                } else {
+                    icoHeart(dc, 12, 16, pc(PINK, 0xFF4A1A, FX_HEART));
+                    outText(dc, 25, 16, _fHr, hrVal, 0xFFFFFF, Graphics.TEXT_JUSTIFY_LEFT);
+                }
+            }
+        }
+        var am = ActivityMonitor.getInfo();
+        var stress = stressNow(am);
+        var blink = stress >= 75 && sec % 2 == 0;
+        k = (1 + stress / 25).toString() + blink + _scene;
+        if (!k.equals(_starKey)) {
+            _starKey = k;
+            var l = _starL;
+            var dc = layerDc(l);
+            if (dc != null && l != null) {
+                drawStarsAt(dc, stress, sec, 128 - 110, 87 - 69);
+            }
+        }
+        if (_scene >= 4) {
+            k = (sec % 2).toString();
+            if (!k.equals(_ageKey)) {
+                _ageKey = k;
+                var dc = layerDc(_ageL);
+                if (dc != null) {
+                    drawAgeAt(dc, sec, -288, -218);
+                }
+            }
+        } else if (!_ageKey.equals("x")) {
+            _ageKey = "x";
+            layerDc(_ageL);
+        }
+    }
+
+    // Tudo o que muda o desenho da camada grande; se nada mudou, ela nao e redesenhada.
+    // Passos, calorias, bateria e distancia entram no maximo a cada 5 s.
+    private function hudKey(timeStr as String) as String {
+        if (_dataKey.equals("") || _awakeTicks % 5 == 0) {
+            var am = ActivityMonitor.getInfo();
+            var dist = am.distance != null ? (am.distance as Number) / 10000 : 0;
+            _dataKey = nz(am.steps) + "|" + nz(am.calories) + "|" + System.getSystemStats().battery.toNumber() + "|" + dist;
+        }
+        return timeStr + "|" + _dataKey + "|" + (_awakeTicks < 6 ? 1 : 0) + "|" + prop("HudStyle", 0) + "|" + _scene + "|" + _hot;
+    }
+
+    private function secPill(dc as Graphics.Dc, cx as Number, cy as Number, sec as Number, col as Number) as Void {
+        dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(cx - 11, cy - 8, 23, 16, 8);
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(2);
+        dc.drawRoundedRectangle(cx - 11, cy - 8, 23, 16, 8);
+        dc.setPenWidth(1);
+        var fl = _fSmall;
+        if (fl != null) {
+            dc.drawText(cx, cy, fl, sec.format("%02d"), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
+    }
+
+    // F2: mesmo centro (mapinha + segundos), dados laterais no estilo FUEL/NOS
+    private function drawHudSpeedo(dc as Graphics.Dc, sec as Number, stress as Number, hrVal as String, kcal as Number, bat as Number) as Void {
+        drawMap(dc, 195, 320, sec, stress);
+        var bbc = stress >= 75 ? 0xFF3B30 : pc(0x55E06E, 0xFF9A2E, FX_BB);
+        var btc = pc(0x4CC3FF, 0xFFD27A, FX_BAT);
+        outText(dc, 88, 280, _fSmall, "FUEL", bbc, Graphics.TEXT_JUSTIFY_CENTER);
+        drawMiniBar(dc, 68, 288, _cBB, bbc);
+        outText(dc, 88, 308, _fTape, _cBB.toString(), bbc, Graphics.TEXT_JUSTIFY_CENTER);
+        outText(dc, 302, 280, _fSmall, "NOS", btc, Graphics.TEXT_JUSTIFY_CENTER);
+        drawMiniBar(dc, 282, 288, bat, btc);
+        outText(dc, 302, 308, _fTape, bat.toString() + "%", btc, Graphics.TEXT_JUSTIFY_CENTER);
+        icoFlame(dc, 262, 338);
+        outText(dc, 272, 338, _fTape, formatThousands(kcal), 0xFFFFFF, Graphics.TEXT_JUSTIFY_LEFT);
+    }
+
+    private function drawMiniBar(dc as Graphics.Dc, x as Number, y as Number, pct as Number, col as Number) as Void {
+        var p = pct < 0 ? 0 : (pct > 100 ? 100 : pct);
+        dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x - 2, y - 2, 44, 12);
+        dc.setColor(0x222233, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x, y, 40, 8);
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x, y, 40 * p / 100, 8);
+    }
+
+    private function arcCap(dc as Graphics.Dc, deg as Number, rad as Number) as Void {
+        var t = Math.toRadians(deg);
+        dc.fillCircle(195 + (176 * Math.cos(t)).toNumber(), 195 - (176 * Math.sin(t)).toNumber(), rad);
+    }
+
+    private function curvedBar(dc as Graphics.Dc, a0 as Number, a1 as Number, pct as Number, col as Number, dim as Number, ccw as Boolean) as Void {
+        var p = pct < 0 ? 0 : (pct > 100 ? 100 : pct);
+        dc.setPenWidth(9);
+        dc.setColor(0x000000, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(195, 195, 176, Graphics.ARC_COUNTER_CLOCKWISE, a0, a1);
+        arcCap(dc, a0, 4);
+        arcCap(dc, a1, 4);
+        dc.setPenWidth(5);
+        dc.setColor(dim, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(195, 195, 176, Graphics.ARC_COUNTER_CLOCKWISE, a0, a1);
+        arcCap(dc, a0, 2);
+        arcCap(dc, a1, 2);
+        var span = (a1 - a0) * p / 100;
+        if (span > 0) {
+            dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+            if (ccw) {
+                dc.drawArc(195, 195, 176, Graphics.ARC_COUNTER_CLOCKWISE, a0, a0 + span);
+                arcCap(dc, a0, 2);
+                arcCap(dc, a0 + span, 2);
+            } else {
+                dc.drawArc(195, 195, 176, Graphics.ARC_CLOCKWISE, a1, a1 - span);
+                arcCap(dc, a1, 2);
+                arcCap(dc, a1 - span, 2);
+            }
+        }
+        dc.setPenWidth(1);
+    }
+
+    // H2: mapa + barras curvas na borda
+    private function drawHudBars(dc as Graphics.Dc, sec as Number, stress as Number, hrVal as String, kcal as Number, bat as Number) as Void {
+        drawMap(dc, 195, 320, sec, stress);
+        var bbc = stress >= 75 ? 0xFF3B30 : pc(0x55E06E, 0xFF9A2E, FX_BB);
+        var btc = pc(0x4CC3FF, 0xFFD27A, FX_BAT);
+        curvedBar(dc, 226, 250, _cBB, bbc, 0x14301C, true);
+        curvedBar(dc, 290, 314, bat, btc, 0x12283A, false);
+        icoBolt(dc, 102, 324, bbc);
+        outText(dc, 113, 324, _fTape, _cBB.toString(), bbc, Graphics.TEXT_JUSTIFY_LEFT);
+        var rx = 306;
+        var ks = formatThousands(kcal);
+        var bs = bat.toString() + "%";
+        var fh = _fHr;
+        var ft = _fTape;
+        var kw = fh != null ? dc.getTextWidthInPixels(ks, fh) : 30;
+        var bw = ft != null ? dc.getTextWidthInPixels(bs, ft) : 30;
+        icoFlame(dc, rx - kw - 10, 292);
+        outText(dc, rx, 292, fh, ks, 0xFFFFFF, Graphics.TEXT_JUSTIFY_RIGHT);
+        icoBat(dc, rx - bw - 21, 324, btc);
+        outText(dc, rx, 324, ft, bs, btc, Graphics.TEXT_JUSTIFY_RIGHT);
     }
 
     // Ponteiro de segundos no minimapa + arco que enche na borda ao longo do minuto.
@@ -462,24 +1017,28 @@ class CostaView extends WatchUi.WatchFace {
     }
 
     // Baloes metalizados dourados em forma de numero com a idade (ano de nascimento do perfil).
-    private function drawAge(dc as Graphics.Dc, sec as Number) as Void {
+    // Baloes dourados com a idade; bitmaps carregados uma vez so.
+    private function drawAgeAt(dc as Graphics.Dc, sec as Number, ox as Number, oy as Number) as Void {
         var a = age();
         if (a <= 0) {
             return;
         }
-        var ids = [Rez.Drawables.Age0, Rez.Drawables.Age1, Rez.Drawables.Age2, Rez.Drawables.Age3, Rez.Drawables.Age4,
-                   Rez.Drawables.Age5, Rez.Drawables.Age6, Rez.Drawables.Age7, Rez.Drawables.Age8, Rez.Drawables.Age9];
         var s = a.toString();
+        if (_ageBmp.size() == 0) {
+            var ids = [Rez.Drawables.Age0, Rez.Drawables.Age1, Rez.Drawables.Age2, Rez.Drawables.Age3, Rez.Drawables.Age4,
+                       Rez.Drawables.Age5, Rez.Drawables.Age6, Rez.Drawables.Age7, Rez.Drawables.Age8, Rez.Drawables.Age9];
+            for (var i = 0; i < s.length() && i < 2; i++) {
+                _ageBmp.add(WatchUi.loadResource(ids[s.toCharArray()[i].toNumber() - 48]) as WatchUi.BitmapResource);
+            }
+        }
         var pos = [[318, 262], [348, 254]];
         var bob = sec % 2 == 0 ? 0 : 2;
-        for (var i = 0; i < s.length() && i < 2; i++) {
-            var x = pos[i][0];
-            var y = pos[i][1] + (i == 0 ? bob : 2 - bob);
-            dc.setColor(0xFFFFFF, Graphics.COLOR_TRANSPARENT);
-            dc.drawLine(x, y + 24, x - 4, y + 36);
-            dc.drawLine(x - 4, y + 36, x + 1, y + 46);
-            var bmp = WatchUi.loadResource(ids[s.toCharArray()[i].toNumber() - 48]) as WatchUi.BitmapResource;
-            dc.drawBitmap(x - 25, y - 31, bmp);
+        for (var i = 0; i < _ageBmp.size(); i++) {
+            var x = pos[i][0] + ox;
+            var y = pos[i][1] + oy + (i == 0 ? bob : 2 - bob);
+            dc.setColor(0xC8C8D2, Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(x, y + 28, x - 1, y + 44);
+            dc.drawBitmap(x - 25, y - 31, _ageBmp[i]);
         }
     }
 
@@ -524,6 +1083,12 @@ class CostaView extends WatchUi.WatchFace {
             return;
         }
         var tb = bmp as Graphics.BufferedBitmap;
+        var rot = _tapeRot;
+        var key = text + _scene.toString();
+        if (rot != null && key.equals(_tapeKey)) {
+            dc.drawBitmap(85, 204, rot);
+            return;
+        }
         var bd = tb.getDc();
         bd.setColor(Graphics.COLOR_TRANSPARENT, Graphics.COLOR_TRANSPARENT);
         bd.clear();
@@ -542,7 +1107,16 @@ class CostaView extends WatchUi.WatchFace {
         var xf = new Graphics.AffineTransform();
         xf.rotate(-0.06);
         xf.translate(-98.0, -21.0);
-        dc.drawBitmap2(195, 234, tb, {:transform => xf, :filterMode => Graphics.FILTER_MODE_BILINEAR});
+        if (rot != null) {
+            var rd = rot.getDc();
+            rd.setColor(Graphics.COLOR_TRANSPARENT, Graphics.COLOR_TRANSPARENT);
+            rd.clear();
+            rd.drawBitmap2(110, 30, tb, {:transform => xf, :filterMode => Graphics.FILTER_MODE_BILINEAR});
+            _tapeKey = key;
+            dc.drawBitmap(85, 204, rot);
+        } else {
+            dc.drawBitmap2(195, 234, tb, {:transform => xf, :filterMode => Graphics.FILTER_MODE_BILINEAR});
+        }
     }
 
     private function drawTime(dc as Graphics.Dc, s as String, cx as Number, cy as Number,
@@ -619,17 +1193,21 @@ class CostaView extends WatchUi.WatchFace {
     }
 
     private function drawStars(dc as Graphics.Dc, stress as Number, sec as Number) as Void {
+        drawStarsAt(dc, stress, sec, 128, 87);
+    }
+
+    private function drawStarsAt(dc as Graphics.Dc, stress as Number, sec as Number, x0 as Number, y0 as Number) as Void {
         var lit = 1 + stress / 25;
         if (lit > 5) { lit = 5; }
         var blink = stress >= 75 && sec % 2 == 0;
         for (var i = 0; i < 5; i++) {
             var on = i < lit && !blink;
             if (_theme) {
-                drawSkull(dc, 128 + i * 24, 87, on);
+                drawSkull(dc, x0 + i * 24, y0, on);
             } else if (_scene >= 2) {
-                drawFxIcon(dc, 128 + i * 24, 87, on);
+                drawFxIcon(dc, x0 + i * 24, y0, on);
             } else {
-                drawStar(dc, 128 + i * 24, 87, 9, on);
+                drawStar(dc, x0 + i * 24, y0, 9, on);
             }
         }
     }
@@ -642,7 +1220,7 @@ class CostaView extends WatchUi.WatchFace {
             pts.add([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]);
         }
         if (filled) {
-            dc.setColor(tc(Graphics.COLOR_WHITE, 0xFF9A2E), Graphics.COLOR_TRANSPARENT);
+            dc.setColor(_hot ? 0xFF3B3B : tc(Graphics.COLOR_WHITE, 0xFF9A2E), Graphics.COLOR_TRANSPARENT);
             dc.fillPolygon(pts);
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         } else {
@@ -706,7 +1284,7 @@ class CostaView extends WatchUi.WatchFace {
     // Painel da direita: icones + barras + valores, alinhado ao centro do radar (y 314).
     private function drawPanel(dc as Graphics.Dc, x as Number, stress as Number, hrVal as String,
                                am as ActivityMonitor.Info, sec as Number) as Void {
-        var bb = getBodyBattery();
+        var bb = _cBB;
         var bat = System.getSystemStats().battery.toNumber();
         // Body Battery: raio
         if (_theme) {
@@ -806,14 +1384,87 @@ class CostaView extends WatchUi.WatchFace {
         }
     }
 
-    // Always-on: so contorno discreto da hora, deslocado contra burn-in.
+    // Always-on (AMOLED, poucos pixels): contorno da hora em 2 cores do tema, data, skyline e um detalhe do tema.
+    // Tudo desloca alguns px por minuto contra burn-in.
     private function drawAod(dc as Graphics.Dc, clock as System.ClockTime, timeStr as String) as Void {
-        var shift = (clock.min % 5) * 2 - 4;
-        dc.setColor(0x7A2A5C, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(195 + shift, 180 + shift, Graphics.FONT_NUMBER_MEDIUM, timeStr, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.setColor(0x3A1A30, Graphics.COLOR_TRANSPARENT);
-        drawStar(dc, 183 + shift, 104, 8, false);
-        drawStar(dc, 207 + shift, 104, 8, false);
+        var sh = (clock.min % 5) * 2 - 4;
+        var k = _scene;
+        if (k < 0 || k > 5) { k = 0; }
+        var tops = [0xC8964A, 0xE07A1E, 0xE8E0D0, 0xE8C46A, 0x5CC8FF, 0xFF9AD0];
+        var bots = [0xB0306E, 0x9A3A00, 0xD04848, 0xB0306E, 0x2A62D8, 0xB03080];
+        var dims = [0x5A2A5A, 0x5A2C0A, 0x2A4A3A, 0x5A4A2A, 0x23386A, 0x5A2A4A];
+        var accs = [0x8A6A2A, 0xA05A10, 0xA03030, 0x9A8040, 0x3A70B0, 0xA04A80];
+        var tx = 195 + sh;
+        var ty = 178 + sh;
+        var f = _fAod;
+        if (f != null) {
+            // degrade suave: faixas finas de 4 px, cor interpolada de cima para baixo
+            var y0 = ty - 46;
+            var n = 24;
+            for (var b = 0; b < n; b++) {
+                dc.setClip(0, y0 + b * 4, 390, 4);
+                dc.setColor(mixColor(tops[k], bots[k], b, n - 1), Graphics.COLOR_TRANSPARENT);
+                dc.drawText(tx, ty, f, timeStr, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            }
+            dc.clearClip();
+        }
+        var info = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
+        var ds = DIAS[(info.day_of_week as Number) - 1] + " " + (info.day as Number).toString() + " " + MESES[(info.month as Number) - 1];
+        var fs = _fHr;
+        if (fs != null) {
+            dc.setColor(bots[k], Graphics.COLOR_TRANSPARENT);
+            dc.drawText(tx, 246 + sh, fs, ds, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
+        // skyline em contorno
+        var base = 325 + sh;
+        var bw = [14, 10, 18, 12, 16, 22, 12, 18, 10, 20, 14, 16];
+        var bh = [18, 34, 22, 36, 28, 14, 38, 24, 40, 20, 30, 16];
+        var x = 60 + sh;
+        dc.setColor(dims[k], Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(1);
+        for (var i = 0; i < bw.size(); i++) {
+            var top = base - bh[i];
+            dc.drawLine(x, base, x, top);
+            dc.drawLine(x, top, x + bw[i], top);
+            dc.drawLine(x + bw[i], top, x + bw[i], base);
+            dc.drawLine(x + bw[i], base, x + bw[i] + 6, base);
+            x += bw[i] + 6;
+        }
+        // sol/lua no horizonte
+        dc.setColor(bots[k], Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(195 + sh, base, 22, Graphics.ARC_COUNTER_CLOCKWISE, 0, 180);
+        // detalhe do tema, a direita
+        var ix = 309 + sh;
+        var iy = 289 + sh;
+        dc.setColor(accs[k], Graphics.COLOR_TRANSPARENT);
+        if (k == 0) {
+            dc.drawRectangle(ix - 13, iy - 7, 26, 14);
+            var fl = _fSmall;
+            if (fl != null) { dc.drawText(ix, iy, fl, "VI", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER); }
+        } else if (k == 1) {
+            dc.drawCircle(ix, iy - 4, 9);
+            dc.drawArc(ix + 4, iy - 7, 8, Graphics.ARC_COUNTER_CLOCKWISE, 90, 270);
+        } else if (k == 2) {
+            dc.drawLine(ix, iy - 14, ix - 9, iy + 4);
+            dc.drawLine(ix - 9, iy + 4, ix + 9, iy + 4);
+            dc.drawLine(ix + 9, iy + 4, ix, iy - 14);
+            dc.drawLine(ix, iy + 4, ix, iy + 9);
+        } else if (k == 3) {
+            for (var a = 0; a < 8; a++) {
+                var r = Math.toRadians(a * 45);
+                dc.drawLine(ix + (4 * Math.cos(r)).toNumber(), iy - 4 + (4 * Math.sin(r)).toNumber(), ix + (11 * Math.cos(r)).toNumber(), iy - 4 + (11 * Math.sin(r)).toNumber());
+            }
+        } else {
+            dc.drawEllipse(ix, iy - 6, 7, 9);
+            dc.drawLine(ix, iy + 3, ix - 2, iy + 12);
+        }
+    }
+
+    private function mixColor(a as Number, b as Number, i as Number, n as Number) as Number {
+        var r = ((a >> 16) & 0xFF) + (((b >> 16) & 0xFF) - ((a >> 16) & 0xFF)) * i / n;
+        var g = ((a >> 8) & 0xFF) + (((b >> 8) & 0xFF) - ((a >> 8) & 0xFF)) * i / n;
+        var bl = (a & 0xFF) + ((b & 0xFF) - (a & 0xFF)) * i / n;
+        return (r << 16) | (g << 8) | bl;
     }
 
     // ---------- Dados ----------
