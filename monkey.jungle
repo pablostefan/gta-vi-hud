@@ -1,3 +1,6 @@
 project.manifest = manifest.xml
 base.sourcePath = source
-base.resourcePath = resources
+base.resourcePath = resources;resources-390
+fenix843mm.resourcePath = resources;resources-416
+fenix847mm.resourcePath = resources;resources-454
+fenix8pro47mm.resourcePath = resources;resources-454

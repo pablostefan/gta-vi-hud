@@ -23,6 +23,8 @@ class CostaView extends WatchUi.WatchFace {
     // DEBUG_SCENE >= 0 forca uma cena (so para testar no simulador).
     private const DEBUG_SCENE = -1;
     private const DEBUG_KEY = false; // so para previas: HUD sobre fundo magenta
+    // DEBUG_EVENT: 0 normal, 1 forca Varredura Vice (horas iguais), 2 forca Deslize+Sonar (troca de hora).
+    private const DEBUG_EVENT = 0;
     // Paletas das datas especiais, na ordem Natal, Reveillon, niver masc., niver fem.
     private const FX_ACC = [0x2EE86A, 0xFFD23F, 0x4CC3FF, 0xFF3D9A];
     private const FX_MAP = [0x06180C, 0x0C0A04, 0x04101E, 0x14061E];
@@ -55,6 +57,19 @@ class CostaView extends WatchUi.WatchFace {
     private var _sirB as WatchUi.BitmapResource?;
     private var _starL as WatchUi.Layer?;
     private var _ageL as WatchUi.Layer?;
+    private var _evtDrw as WatchUi.Drawable?;
+    private var _evtMode as Number = 0; // 0 inativo, 1 Combo Horas Iguais, 2 Deslize+Sonar (troca de hora)
+    private var _evtMark as String = "";
+    private var _evtLastT as Number = -1;
+    private var _evtSlideDone as Boolean = false;
+    private var _evtWish as Boolean = false;
+    private var _evtStarMask as Number = 0;
+    private var _evtGold as Array<WatchUi.BitmapResource> = [];
+    private var _evtNewTime as String = "";
+    private var _evtOldTime as String = "";
+    private var _prevHour as Number = -1;
+    private var _prevTimeStr as String = "";
+    private var _lastSec as Number = -1;
     private var _hrKey as String = "";
     private var _starKey as String = "";
     private var _ageKey as String = "";
@@ -71,6 +86,8 @@ class CostaView extends WatchUi.WatchFace {
     private var _cTemp as String = "--\u00b0";
     private var _cBB as Number = 0;
     private var _sleeping as Boolean = false;
+    // Telas maiores (Fenix 8: 416/454): a HUD de 390 fica centrada; a cena ocupa a tela toda.
+    private var _ox as Number = 0;
     private var _awakeTicks as Number = 0;
     private var _f13 as Boolean = false;
     private var _hal as Array<WatchUi.BitmapResource> = [];
@@ -83,19 +100,24 @@ class CostaView extends WatchUi.WatchFace {
     function initialize() {
         WatchFace.initialize();
         // Cena animada (10 fps, loop de 10 s) atrás; HUD numa camada por cima.
+        _ox = (System.getDeviceSettings().screenWidth - 390) / 2;
+        if (_ox < 0) { _ox = 0; }
+        var o = _ox;
         if (WatchUi has :AnimationLayer) {
             _scene = pickScene();
             _f13 = _scene == 1;
             _anim = newScene();
-            _hud = new WatchUi.Layer({:locX => 0, :locY => 0, :width => 390, :height => 390});
+            _hud = new WatchUi.Layer({:locX => o, :locY => o, :width => 390, :height => 390});
             // Segundos numa camada pequena: so ela e redesenhada a cada segundo.
-            _sec = new WatchUi.Layer({:locX => 150, :locY => 278, :width => 90, :height => 90});
+            _sec = new WatchUi.Layer({:locX => 150 + o, :locY => 278 + o, :width => 90, :height => 90});
             // Outras partes que mudam toda hora tambem ganham camadas pequenas.
             // Easter egg do estresse alto: detalhe discreto do tema, atras da HUD.
-            _fxL = new WatchUi.Layer({:locX => 35, :locY => 0, :width => 320, :height => 150});
-            _hrL = new WatchUi.Layer({:locX => 74, :locY => 276, :width => 90, :height => 34});
-            _starL = new WatchUi.Layer({:locX => 110, :locY => 69, :width => 134, :height => 36});
-            _ageL = new WatchUi.Layer({:locX => 288, :locY => 218, :width => 92, :height => 96});
+            _fxL = new WatchUi.Layer({:locX => 35 + o, :locY => o, :width => 320, :height => 150});
+            _hrL = new WatchUi.Layer({:locX => 74 + o, :locY => 276 + o, :width => 90, :height => 34});
+            _starL = new WatchUi.Layer({:locX => 110 + o, :locY => 69 + o, :width => 134, :height => 36});
+            _ageL = new WatchUi.Layer({:locX => 288 + o, :locY => 218 + o, :width => 92, :height => 96});
+            // Reutilizamos _fxL (320x150), _starL e _sec nos ~2 s de evento de hora (0 kB extras no pool grafico).
+            _evtDrw = new WatchUi.Drawable({:locX => 0, :locY => 0});
         }
     }
 
@@ -159,6 +181,7 @@ class CostaView extends WatchUi.WatchFace {
 
     // Chamado quando as configuracoes mudam no celular.
     function onSettings() as Void {
+        stopEventAnim();
         resetKeys();
         syncScene();
         playLoop();
@@ -171,6 +194,7 @@ class CostaView extends WatchUi.WatchFace {
         if (sc == _scene) {
             return;
         }
+        stopEventAnim();
         _scene = sc;
         _f13 = sc == 1;
         _tapeKey = "";
@@ -247,6 +271,7 @@ class CostaView extends WatchUi.WatchFace {
 
     function onEnterSleep() as Void {
         _sleeping = true;
+        stopEventAnim();
         var a = _anim;
         if (a != null) {
             a.setVisible(false);
@@ -259,6 +284,7 @@ class CostaView extends WatchUi.WatchFace {
     function onExitSleep() as Void {
         _sleeping = false;
         _awakeTicks = 0;
+        _lastSec = -1;
         resetKeys();
         showSmall(true);
         syncScene();
@@ -288,7 +314,6 @@ class CostaView extends WatchUi.WatchFace {
             if (hh == 0) { hh = 12; }
         }
         var timeStr = hh.format("%02d") + ":" + clock.min.format("%02d");
-        var leet = clock.hour == 13 && clock.min == 37;
         var dDay = info.day as Number;
         var dDow = info.day_of_week as Number;
         var dMon = info.month as Number;
@@ -299,12 +324,21 @@ class CostaView extends WatchUi.WatchFace {
         if (animated && !_sleeping) {
             _theme = friday13;
             _hot = stressNow(ActivityMonitor.getInfo()) >= 75;
-            drawSecLayer(clock.sec);
-            drawSmallLayers(clock.sec);
-            drawFxLayer(clock.sec);
+            maybeStartTimeEvent(clock, hh, timeStr);
+            if (clock.sec != _lastSec) {
+                _lastSec = clock.sec;
+                drawSecLayer(clock.sec);
+                drawSmallLayers(clock.sec);
+                drawFxLayer(clock.sec);
+                _awakeTicks++;
+            }
+            if (_evtMode != 0) {
+                drawEventFrame(clock.sec);
+            }
+            _prevHour = clock.hour;
+            _prevTimeStr = timeStr;
             var k = hudKey(timeStr);
             if (k.equals(_hudKey)) {
-                _awakeTicks++;
                 return;
             }
             _hudKey = k;
@@ -355,10 +389,7 @@ class CostaView extends WatchUi.WatchFace {
         }
         drawCaption(dc, 245, 88, "Estresse", _scene >= 2 ? 0xE4E4EE : tc(0xE9DDF5, 0xFFC27A));
 
-        if (leet) {
-            dc.setColor(0x39FF88, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(195, 162, Graphics.FONT_NUMBER_HOT, "13:37", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        } else {
+        if (!(_evtMode != 0 && animated)) {
             drawTime(dc, timeStr, 195, 162, _theme ? halDigits() : (_scene >= 2 ? fxDigits() : _time));
         }
 
@@ -500,6 +531,12 @@ class CostaView extends WatchUi.WatchFace {
             var a = Math.toRadians((sec % 8) * 45);
             mapItem(dc, cx + (15 * Math.cos(a)).toNumber(), cy + 6 + (8 * Math.sin(a)).toNumber(), sec);
         }
+        if (_evtMode == 2) {
+            var drw = _evtDrw;
+            if (drw != null) {
+                drawSonarRing(dc, cx, cy, drw.locX.toNumber());
+            }
+        }
     }
 
     // Estresse: Configuracao "Simular estresse alto" forca 90 para testar.
@@ -565,11 +602,15 @@ class CostaView extends WatchUi.WatchFace {
 
     // Detalhe discreto do tema com estresse alto (camada atras da HUD).
     private function drawFxLayer(sec as Number) as Void {
+        if (_evtMode != 0) {
+            return; // _fxL esta emprestada pelos ~1,5 s do evento de hora
+        }
         var l = _fxL;
         if (l == null) {
             return;
         }
-        var k = _hot ? _scene.toString() + "|" + (_scene == 1 ? (sec % 12) / 4 : sec) : "off";
+        var phase = _scene == 1 ? (sec % 12) / 4 : (_scene == 0 ? (sec / 2) % 2 : sec);
+        var k = _hot ? _scene.toString() + "|" + phase : "off";
         if (k.equals(_fxKey)) {
             return;
         }
@@ -579,19 +620,19 @@ class CostaView extends WatchUi.WatchFace {
             return;
         }
         if (_scene == 0) {
-            // luzinha de sirene atras do predio, alternando a cada segundo
-            l.setLocation(20, 225);
+            // luzinha de sirene atras do predio, alternando suavemente a cada 2 s
+            l.setLocation(20 + _ox, 225 + _ox);
             if (_sirR == null) {
                 _sirR = WatchUi.loadResource(Rez.Drawables.SirenR) as WatchUi.BitmapResource;
                 _sirB = WatchUi.loadResource(Rez.Drawables.SirenB) as WatchUi.BitmapResource;
             }
-            var b = sec % 2 == 0 ? _sirR : _sirB;
+            var b = (sec / 2) % 2 == 0 ? _sirR : _sirB;
             if (b != null) {
                 dc.drawBitmap(0, 0, b);
             }
         } else if (_scene == 3) {
             // bolhinhas de champanhe subindo
-            l.setLocation(35, 225);
+            l.setLocation(35 + _ox, 225 + _ox);
             dc.setColor(0xFFE28C, Graphics.COLOR_TRANSPARENT);
             dc.setPenWidth(2);
             var bx = [120, 160, 205, 240, 270];
@@ -604,7 +645,7 @@ class CostaView extends WatchUi.WatchFace {
             dc.setPenWidth(1);
         } else if (_scene == 2) {
             // flocos de gelo se formando nos cantos de cima
-            l.setLocation(35, 0);
+            l.setLocation(35 + _ox, 0 + _ox);
             var px = [70, 320, 52, 338, 92, 298, 80, 310];
             var py = [58, 58, 80, 80, 44, 44, 74, 74];
             var pr = [7, 7, 5, 5, 5, 5, 4, 4];
@@ -619,7 +660,7 @@ class CostaView extends WatchUi.WatchFace {
             }
         } else if (_scene == 1) {
             // respingos de sangue no topo; troca de imagem a cada 4 s (escorrendo)
-            l.setLocation(35, 0);
+            l.setLocation(35 + _ox, 0 + _ox);
             var st = (sec % 12) / 4;
             // so uma imagem na memoria por vez
             if (_blood == null || _bloodSt != st) {
@@ -630,33 +671,416 @@ class CostaView extends WatchUi.WatchFace {
             dc.drawBitmap(0, 0, _blood as WatchUi.BitmapResource);
         } else {
             // filetes escorrendo da borda de cima: cera de vela (aniversario)
-            l.setLocation(35, 0);
-            var blood = _scene == 1;
-            var dx = blood ? [128, 150, 176, 232, 268] : [132, 178, 226, 262, 0];
-            var dw = blood ? [4, 2, 3, 3, 2] : [5, 4, 5, 4, 0];
-            var dp = blood ? [0, 7, 3, 6, 1] : [0, 4, 2, 6, 0];
-            var wc = [0xFF96C8, 0xFFE178, 0x96D2FF, 0xFF96C8, 0];
-            for (var i = 0; i < 5; i++) {
-                if (dw[i] == 0) {
-                    continue;
-                }
+            l.setLocation(35 + _ox, 0 + _ox);
+            var dx = [132, 178, 226, 262];
+            var dw = [5, 4, 5, 4];
+            var dp = [0, 4, 2, 6];
+            var wc = [0xFF96C8, 0xFFE178, 0x96D2FF, 0xFF96C8];
+            for (var i = 0; i < 4; i++) {
                 var x = dx[i] - 35;
                 var y0 = rimY(dx[i]) - 2;
                 var w = dw[i];
                 var c = (sec + dp[i]) % 12;
-                var len = blood ? (c > 9 ? 9 : c) * (5 + w) : (c > 8 ? 8 : c) * 4;
-                dc.setColor(blood ? 0x69000A : wc[i], Graphics.COLOR_TRANSPARENT);
+                var len = (c > 8 ? 8 : c) * 4;
+                dc.setColor(wc[i], Graphics.COLOR_TRANSPARENT);
                 dc.fillEllipse(x, y0 + 1, w * 2, w + 1);
                 if (len > 0) {
-                    dc.setColor(blood ? 0x76000C : wc[i], Graphics.COLOR_TRANSPARENT);
                     dc.fillPolygon([[x - w * 0.6, y0], [x + w * 0.6, y0], [x + w * 0.4, y0 + len], [x - w * 0.4, y0 + len]]);
-                    if (blood) {
-                        dc.setColor(0x8C0410, Graphics.COLOR_TRANSPARENT);
-                    }
                     dc.fillCircle(x, y0 + len, w * 0.8 + 1);
                 }
             }
         }
+    }
+
+    // ---------- Eventos de hora: Varredura Vice (horas iguais) e Deslize+Sonar (troca de hora) ----------
+    // Roda apenas em camadas pequenas via WatchUi.animate() em high-power (~0 KB extras, zero redraw da _hud).
+
+    private function maybeStartTimeEvent(clock as System.ClockTime, hh as Number, timeStr as String) as Void {
+        if (_evtMode != 0 || _sleeping) {
+            return;
+        }
+        var drw = _evtDrw;
+        if (drw == null) {
+            return;
+        }
+        var mode = 0;
+        var mark = timeStr;
+        if (DEBUG_EVENT > 0 && !_evtMark.equals("dbg")) {
+            mode = DEBUG_EVENT;
+            mark = "dbg";
+        } else if (!_evtMark.equals(mark)) {
+            var rolledHour = (_prevHour >= 0 && clock.hour != _prevHour);
+            var freshTopHour = (clock.min == 0 && clock.sec <= 15);
+            if (rolledHour || freshTopHour) {
+                mode = 2; // Troca de hora cheia: Deslize Mecanico + Sonar
+            } else if ((hh == clock.min && clock.min > 0) || (clock.hour == 13 && clock.min == 37)) {
+                mode = 1; // Horas iguais (01:01, 10:10, 11:11...) + 13:37: Varredura Vice
+            }
+        }
+        if (mode == 0) {
+            return;
+        }
+        _evtMode = mode;
+        _evtMark = mark;
+        _evtLastT = -1;
+        _evtSlideDone = false;
+        _evtWish = false;
+        _evtStarMask = 0;
+        _evtGold = [];
+        _evtNewTime = timeStr;
+        if (mode == 2) {
+            if (_prevTimeStr.length() == 5 && !_prevTimeStr.equals(timeStr)) {
+                _evtOldTime = _prevTimeStr;
+            } else {
+                var ph = hh - 1;
+                if (!System.getDeviceSettings().is24Hour) {
+                    if (ph <= 0) { ph = 12; }
+                } else if (ph < 0) {
+                    ph = 23;
+                }
+                _evtOldTime = ph.format("%02d") + ":59";
+            }
+        } else {
+            _evtOldTime = "";
+            loadEvtGold(timeStr);
+        }
+        var fl = _fxL;
+        if (fl != null) {
+            fl.setLocation(35 + _ox, 92 + _ox);
+            fl.setVisible(true);
+            layerDc(fl);
+        }
+        drw.locX = 0;
+        var animType = mode == 1 ? WatchUi.ANIM_TYPE_LINEAR : WatchUi.ANIM_TYPE_EASE_OUT;
+        WatchUi.animate(drw, :locX, animType, 0, 100, mode == 1 ? 2.8 : 1.5, method(:onEvtDone));
+    }
+
+    // Carrega so os 2-3 bitmaps distintos necessarios para a varredura dourada (0 KB extras no .iq).
+    private function loadEvtGold(timeStr as String) as Void {
+        var chars = timeStr.toCharArray();
+        var ids = [Rez.Drawables.Xr0, Rez.Drawables.Xr1, Rez.Drawables.Xr2, Rez.Drawables.Xr3, Rez.Drawables.Xr4,
+                   Rez.Drawables.Xr5, Rez.Drawables.Xr6, Rez.Drawables.Xr7, Rez.Drawables.Xr8, Rez.Drawables.Xr9,
+                   Rez.Drawables.XrColon];
+        var cache = {} as Dictionary<Number, WatchUi.BitmapResource>;
+        for (var i = 0; i < chars.size(); i++) {
+            var ch = chars[i];
+            var idx = ch == ':' ? 10 : ch.toNumber() - 48;
+            if (_scene == 3) {
+                // Reveillon ja tem digitos dourados: usa os digitos rosa/branco da Costa para contraste!
+                _evtGold.add(_time[idx]);
+            } else {
+                var cached = cache.get(idx);
+                if (cached == null) {
+                    cached = WatchUi.loadResource(ids[idx]) as WatchUi.BitmapResource;
+                    cache.put(idx, cached);
+                }
+                _evtGold.add(cached);
+            }
+        }
+    }
+
+    function onEvtDone() as Void {
+        var wasEvt = (_evtMode != 0);
+        _evtMode = 0;
+        _evtLastT = -1;
+        _evtWish = false;
+        _evtStarMask = 0;
+        _evtGold = [];
+        var fl = _fxL;
+        if (fl != null) {
+            layerDc(fl);
+        }
+        if (wasEvt) {
+            // Devolve _fxL, _starL e _sec para o estado normal e redesenha _hud 1 unica vez.
+            _fxKey = "";
+            _starKey = "";
+            _lastSec = -1;
+            _hudKey = "";
+        }
+        WatchUi.requestUpdate();
+    }
+
+    private function stopEventAnim() as Void {
+        if (_evtMode != 0) {
+            if (WatchUi has :cancelAllAnimations) {
+                WatchUi.cancelAllAnimations();
+            }
+            _evtMode = 0;
+            _evtLastT = -1;
+            _evtWish = false;
+            _evtStarMask = 0;
+            _evtGold = [];
+            _fxKey = "";
+            _starKey = "";
+            var fl = _fxL;
+            if (fl != null) {
+                layerDc(fl);
+            }
+        }
+    }
+
+    private function drawEventFrame(sec as Number) as Void {
+        var drw = _evtDrw;
+        if (drw == null) {
+            return;
+        }
+        var t = drw.locX.toNumber();
+        if (t == _evtLastT) {
+            return;
+        }
+        _evtLastT = t;
+        if (_evtMode == 1) {
+            // Modo Ouro Vice (Exemplo 3):
+            // 0..27: pinta digitos em ouro + acende cada estrela no mesmo X
+            // 28..67: climax dourado unificado (desenha 1x e segura sem repintar!)
+            // 68..96: cortina diagonal devolve digitos, placa e estrelas juntos ao normal
+            if (t <= 27) {
+                var u = (t * 100) / 27;
+                var e = (3 * u * u * 100 - 2 * u * u * u) / 10000;
+                var wx = 5 + (320 * e) / 100;
+                drawGoldPaint(wx, true);
+                drawStarFront(wx, true);
+            } else if (t < 68) {
+                if (!_evtSlideDone) {
+                    drawGoldPaint(360, true);
+                    drawStarFront(360, true);
+                    _evtSlideDone = true;
+                }
+            } else {
+                _evtSlideDone = false;
+                var u2 = ((t - 68) * 100) / 28;
+                if (u2 > 100) { u2 = 100; }
+                var e2 = (3 * u2 * u2 * 100 - 2 * u2 * u2 * u2) / 10000;
+                var wx2 = 5 + (320 * e2) / 100;
+                drawGoldPaint(wx2, false);
+                drawStarFront(wx2, false);
+            }
+            var wantWish = (t >= 20 && t < 74);
+            if (wantWish != _evtWish) {
+                _evtWish = wantWish;
+            }
+        } else if (_evtMode == 2) {
+            if (!_evtSlideDone) {
+                drawHourSlide(t);
+                if (t >= 56) {
+                    _evtSlideDone = true;
+                }
+            }
+            if (t >= 50) {
+                // Redesenha apenas a camada pequena _sec (90x90) para o anel de sonar.
+                drawSecLayer(sec);
+            }
+        }
+    }
+
+    // Modo Ouro Vice (Exemplo 3): paintIn=true pinta os digitos inteiros de ouro da esq->dir;
+    // paintIn=false devolve os digitos ao tema da esq->dir pela mesma cortina diagonal.
+    private function drawGoldPaint(wx as Number, paintIn as Boolean) as Void {
+        var dc = layerDc(_fxL);
+        if (dc == null) {
+            return;
+        }
+        var digits = _theme ? halDigits() : (_scene >= 2 ? fxDigits() : _time);
+        var chars = _evtNewTime.toCharArray();
+        var w = 0;
+        var bmps = [] as Array<WatchUi.BitmapResource>;
+        for (var i = 0; i < chars.size(); i++) {
+            var ch = chars[i];
+            var idx = ch == ':' ? 10 : ch.toNumber() - 48;
+            var bmp = digits[idx];
+            bmps.add(bmp);
+            w += bmp.getWidth() - 8;
+        }
+        var x0 = 160 - w / 2;
+        // Climax 100% dourado (paintIn com wx >= 350): desenha direto _evtGold sem clip!
+        if (paintIn && wx >= 350 && _evtGold.size() == bmps.size()) {
+            var gx0 = x0;
+            for (var i = 0; i < _evtGold.size(); i++) {
+                dc.drawBitmap(gx0, 70 - _evtGold[i].getHeight() / 2, _evtGold[i]);
+                gx0 += _evtGold[i].getWidth() - 8;
+            }
+            return;
+        }
+        // Desenha base normal do tema
+        var x = x0;
+        for (var i = 0; i < bmps.size(); i++) {
+            dc.drawBitmap(x, 70 - bmps[i].getHeight() / 2, bmps[i]);
+            x += bmps[i].getWidth() - 8;
+        }
+        if (_evtGold.size() != bmps.size()) {
+            return;
+        }
+        // 11 fatias diagonais de 10 px pintando (ou despintando) os digitos em ouro
+        var y0 = 15;
+        for (var bi = 0; bi < 11; bi++) {
+            var bx = wx - bi * 3;
+            var yy = y0 + bi * 10;
+            var cx0 = paintIn ? 0 : bx;
+            var cx1 = paintIn ? bx : 320;
+            if (cx0 < 0) { cx0 = 0; }
+            if (cx1 > 320) { cx1 = 320; }
+            var cw = cx1 - cx0;
+            if (cw > 0) {
+                dc.setClip(cx0, yy, cw, 10);
+                var gx = x0;
+                for (var i = 0; i < _evtGold.size(); i++) {
+                    dc.drawBitmap(gx, 70 - _evtGold[i].getHeight() / 2, _evtGold[i]);
+                    gx += _evtGold[i].getWidth() - 8;
+                }
+            }
+        }
+        dc.clearClip();
+    }
+
+    // Estrelas sincronizadas exatamente na mesma coordenada X (wx) da cortina dourada!
+    private function drawStarFront(wx as Number, paintIn as Boolean) as Void {
+        var mask = 0;
+        // Coordenadas X das 5 estrelas relativas a _fxL (locX = 35): 128-35=93, 152-35=117, 176-35=141, 200-35=165, 224-35=189
+        var sxs = [93, 117, 141, 165, 189];
+        for (var i = 0; i < 5; i++) {
+            var isGold = paintIn ? (wx >= sxs[i]) : (wx < sxs[i]);
+            if (isGold) {
+                mask = mask | (1 << i);
+            }
+        }
+        if (mask == _evtStarMask) {
+            return;
+        }
+        _evtStarMask = mask;
+        var dc = layerDc(_starL);
+        if (dc == null) {
+            return;
+        }
+        var am = ActivityMonitor.getInfo();
+        var stress = stressNow(am);
+        var lit = 1 + stress / 25;
+        if (lit > 5) { lit = 5; }
+        for (var i = 0; i < 5; i++) {
+            var cx = 18 + i * 24;
+            var cy = 18;
+            if ((mask & (1 << i)) != 0) {
+                drawGoldStar(dc, cx, cy, 10);
+            } else {
+                var on = i < lit;
+                if (_theme) {
+                    drawSkull(dc, cx, cy, on, false);
+                } else if (_scene >= 2) {
+                    drawFxIcon(dc, cx, cy, on, false);
+                } else {
+                    drawStar(dc, cx, cy, 9, on, false);
+                }
+            }
+        }
+    }
+
+    private function drawGoldStar(dc as Graphics.Dc, cx as Number, cy as Number, r as Number) as Void {
+        var pts = [] as Array<[Numeric, Numeric]>;
+        for (var i = 0; i < 10; i++) {
+            var a = -Math.PI / 2 + i * Math.PI / 5;
+            var rr = i % 2 == 1 ? r * 0.45 : r;
+            pts.add([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]);
+        }
+        dc.setColor(0xFFD746, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon(pts);
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(2);
+        for (var i = 0; i < 10; i++) {
+            var p = pts[i];
+            var q = pts[(i + 1) % 10];
+            dc.drawLine(p[0], p[1], q[0], q[1]);
+        }
+        dc.setPenWidth(1);
+    }
+
+    private function drawTinyGoldStar(dc as Graphics.Dc, cx as Number, cy as Number, r as Number) as Void {
+        var pts = [] as Array<[Numeric, Numeric]>;
+        for (var i = 0; i < 10; i++) {
+            var a = -Math.PI / 2 + i * Math.PI / 5;
+            var rr = i % 2 == 1 ? r * 0.45 : r;
+            pts.add([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]);
+        }
+        dc.setColor(0xFFD746, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon(pts);
+    }
+
+    // Opcao 3 (troca de hora): rolete de odometro real (114 px de curso p/ digitos de 109 px = zero sobreposicao, reutiliza _fxL).
+    private function drawHourSlide(t as Number) as Void {
+        var dc = layerDc(_fxL);
+        if (dc == null) {
+            return;
+        }
+        var digits = _theme ? halDigits() : (_scene >= 2 ? fxDigits() : _time);
+        var nChars = _evtNewTime.toCharArray();
+        var oChars = _evtOldTime.toCharArray();
+        var w = 0;
+        var nBmps = [] as Array<WatchUi.BitmapResource>;
+        for (var i = 0; i < nChars.size(); i++) {
+            var ch = nChars[i];
+            var idx = ch == ':' ? 10 : ch.toNumber() - 48;
+            var bmp = digits[idx];
+            nBmps.add(bmp);
+            w += bmp.getWidth() - 8;
+        }
+        // Centro relativo a _fxL (35, 92): cx = 195 - 35 = 160, cy = 162 - 92 = 70
+        var x = 160 - w / 2;
+        var delays = [0, 7, 12, 14, 21];
+        // Janela de recorte exata para digito de 109 px (y 14..128)
+        dc.setClip(0, 14, 320, 114);
+        for (var i = 0; i < nBmps.size(); i++) {
+            var bmp = nBmps[i];
+            var cy = 70 - bmp.getHeight() / 2;
+            var changed = (i != 2) && (oChars.size() != nChars.size() || oChars[i] != nChars[i]);
+            if (!changed) {
+                dc.drawBitmap(x, cy, bmp);
+            } else {
+                var dt = t - delays[i];
+                if (dt <= 0) {
+                    if (oChars.size() == nChars.size()) {
+                        var och = oChars[i];
+                        var oidx = och == ':' ? 10 : och.toNumber() - 48;
+                        dc.drawBitmap(x, cy, digits[oidx]);
+                    }
+                } else if (dt < 34) {
+                    // Antigo sobe 114 px saindo inteiro pela borda superior; novo sobe de +114 px ate -3 px e assenta em 0.
+                    if (dt < 26 && oChars.size() == nChars.size()) {
+                        var och2 = oChars[i];
+                        var oidx2 = och2 == ':' ? 10 : och2.toNumber() - 48;
+                        var dyOld = -(114 * dt) / 26;
+                        dc.drawBitmap(x, cy + dyOld, digits[oidx2]);
+                    }
+                    var dyNew = dt < 26 ? (114 - (117 * dt) / 26) : (-3 + (3 * (dt - 26)) / 8);
+                    dc.drawBitmap(x, cy + dyNew, bmp);
+                } else {
+                    dc.drawBitmap(x, cy, bmp);
+                }
+            }
+            x += bmp.getWidth() - 8;
+        }
+        dc.clearClip();
+    }
+
+    // Anel duplo de sonar expandindo no minimapa (_sec, 90x90) quando os digitos travam na troca de hora.
+    private function drawSonarRing(dc as Graphics.Dc, cx as Number, cy as Number, t as Number) as Void {
+        if (t < 52 || t > 98) {
+            return;
+        }
+        var p = (t - 52) * 100 / 46; // 0..100
+        var r1 = 16 + (26 * p) / 100;
+        var pw1 = p < 55 ? 3 : (p < 82 ? 2 : 1);
+        var col1 = pc(0x8DFF9E, 0xFF9A2E, FX_ACC);
+        dc.setColor(col1, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(pw1);
+        dc.drawCircle(cx, cy, r1);
+        if (p >= 15 && p <= 92) {
+            var p2 = (p - 15) * 100 / 77;
+            var r2 = 14 + (24 * p2) / 100;
+            var pw2 = p2 < 65 ? 2 : 1;
+            var col2 = pc(PINK, 0xFFD27A, FX_LINE);
+            dc.setColor(col2, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(pw2);
+            dc.drawCircle(cx, cy, r2);
+        }
+        dc.setPenWidth(1);
     }
 
     private function nz(v as Number?) as String {
@@ -719,9 +1143,9 @@ class CostaView extends WatchUi.WatchFace {
             var l = _hrL;
             if (l != null) {
                 if (style == 1) {
-                    l.setLocation(84, 324);
+                    l.setLocation(84 + _ox, 324 + _ox);
                 } else {
-                    l.setLocation(74, 276);
+                    l.setLocation(74 + _ox, 276 + _ox);
                 }
             }
             var dc = layerDc(l);
@@ -739,7 +1163,7 @@ class CostaView extends WatchUi.WatchFace {
         var stress = stressNow(am);
         var blink = stress >= 75 && sec % 2 == 0;
         k = (1 + stress / 25).toString() + blink + _scene;
-        if (!k.equals(_starKey)) {
+        if (!(_evtMode == 1 && _evtStarMask != 0) && !k.equals(_starKey)) {
             _starKey = k;
             var l = _starL;
             var dc = layerDc(l);
@@ -748,7 +1172,7 @@ class CostaView extends WatchUi.WatchFace {
             }
         }
         if (_scene >= 4) {
-            k = (sec % 2).toString();
+            k = (sec % 4).toString();
             if (!k.equals(_ageKey)) {
                 _ageKey = k;
                 var dc = layerDc(_ageL);
@@ -770,7 +1194,7 @@ class CostaView extends WatchUi.WatchFace {
             var dist = am.distance != null ? (am.distance as Number) / 10000 : 0;
             _dataKey = nz(am.steps) + "|" + nz(am.calories) + "|" + System.getSystemStats().battery.toNumber() + "|" + dist;
         }
-        return timeStr + "|" + _dataKey + "|" + (_awakeTicks < 6 ? 1 : 0) + "|" + prop("HudStyle", 0) + "|" + _scene + "|" + _hot;
+        return timeStr + "|" + _dataKey + "|" + (_awakeTicks < 6 ? 1 : 0) + "|" + prop("HudStyle", 0) + "|" + _scene + "|" + _hot + "|" + (_evtMode != 0 ? 1 : 0) + "|" + (_evtWish ? 1 : 0);
     }
 
     private function secPill(dc as Graphics.Dc, cx as Number, cy as Number, sec as Number, col as Number) as Void {
@@ -886,8 +1310,9 @@ class CostaView extends WatchUi.WatchFace {
         }
     }
 
-    private function drawSkull(dc as Graphics.Dc, cx as Number, cy as Number, lit as Boolean) as Void {
-        dc.setColor(lit ? 0xF4E8D8 : 0x4A2E1E, Graphics.COLOR_TRANSPARENT);
+    private function drawSkull(dc as Graphics.Dc, cx as Number, cy as Number, lit as Boolean, dim as Boolean) as Void {
+        var col = lit ? (dim ? 0xB88A6C : 0xF4E8D8) : 0x4A2E1E;
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
         dc.fillCircle(cx, cy - 2, 8);
         dc.fillRoundedRectangle(cx - 5, cy + 2, 10, 7, 2);
         dc.setColor(lit ? 0x1A0800 : 0x1A0A04, Graphics.COLOR_TRANSPARENT);
@@ -950,29 +1375,28 @@ class CostaView extends WatchUi.WatchFace {
     }
 
     // Icone de estresse da data: bola de Natal, brilho dourado ou estrela de confete.
-    private function drawFxIcon(dc as Graphics.Dc, x as Number, y as Number, on as Boolean) as Void {
+    private function drawFxIcon(dc as Graphics.Dc, x as Number, y as Number, on as Boolean, dim as Boolean) as Void {
         var off = 0x34344C;
         if (_scene == 2) {
-            dc.setColor(on ? 0xFF3B3B : 0x3A2A2A, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(on ? (dim ? 0xAA1C24 : 0xFF3B3B) : 0x3A2A2A, Graphics.COLOR_TRANSPARENT);
             dc.fillCircle(x, y + 1, 7);
-            dc.setColor(on ? 0xFFD23F : 0x4A4030, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(on ? (dim ? 0xB89024 : 0xFFD23F) : 0x4A4030, Graphics.COLOR_TRANSPARENT);
             dc.fillRectangle(x - 2, y - 8, 5, 3);
-            if (on) {
+            if (on && !dim) {
                 dc.setColor(0xFFB0B0, Graphics.COLOR_TRANSPARENT);
                 dc.fillCircle(x - 2, y - 1, 2);
             }
             return;
         }
         var pts = [] as Array<[Numeric, Numeric]>;
-        var n = _scene == 3 ? 8 : 8;
-        for (var i = 0; i < n; i++) {
+        for (var i = 0; i < 8; i++) {
             var a = i * Math.PI / 4;
             var r = i % 2 == 1 ? (_scene == 3 ? 2.5 : 2.2) : 8;
             pts.add([x + r * Math.cos(a), y + r * Math.sin(a)]);
         }
-        dc.setColor(on ? 0xFFD23F : off, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(on ? (dim ? 0xB0861C : 0xFFD23F) : off, Graphics.COLOR_TRANSPARENT);
         dc.fillPolygon(pts);
-        if (on && _scene >= 4) {
+        if (on && !dim && _scene >= 4) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             dc.fillCircle(x, y, 1);
         }
@@ -1045,10 +1469,11 @@ class CostaView extends WatchUi.WatchFace {
             }
         }
         var pos = [[318, 262], [348, 254]];
-        var bob = sec % 2 == 0 ? 0 : 2;
+        var bobs = [0, 1, 3, 1];
         for (var i = 0; i < _ageBmp.size(); i++) {
+            var bob = bobs[(sec + i * 2) % 4];
             var x = pos[i][0] + ox;
-            var y = pos[i][1] + oy + (i == 0 ? bob : 2 - bob);
+            var y = pos[i][1] + oy + bob;
             dc.setColor(0xC8C8D2, Graphics.COLOR_TRANSPARENT);
             dc.drawLine(x, y + 28, x - 1, y + 44);
             dc.drawBitmap(x - 25, y - 31, _ageBmp[i]);
@@ -1097,7 +1522,9 @@ class CostaView extends WatchUi.WatchFace {
         }
         var tb = bmp as Graphics.BufferedBitmap;
         var rot = _tapeRot;
-        var key = text + _scene.toString();
+        var wish = _evtWish;
+        var showTxt = wish ? ((_evtNewTime.equals("13:37") ? "ELITE · " : "HORA IGUAL · ") + _evtNewTime) : text;
+        var key = showTxt + "|" + _scene.toString() + "|" + (wish ? 1 : 0);
         if (rot != null && key.equals(_tapeKey)) {
             dc.drawBitmap(85, 204, rot);
             return;
@@ -1108,15 +1535,19 @@ class CostaView extends WatchUi.WatchFace {
         // sombra
         bd.setColor(tc(INK, 0x000000), Graphics.COLOR_TRANSPARENT);
         bd.fillRectangle(8, 8, 184, 32);
-        // borda escura + faixa rosa + filete branco interno
+        // borda escura + faixa rosa (ou selo dourado nas horas iguais) + filete interno fino
         bd.fillRectangle(4, 3, 186, 33);
-        bd.setColor(pc(PINK, 0x1E0C02, FX_TAPE), Graphics.COLOR_TRANSPARENT);
+        bd.setColor(wish ? 0x200C3A : pc(PINK, 0x1E0C02, FX_TAPE), Graphics.COLOR_TRANSPARENT);
         bd.fillRectangle(7, 6, 180, 27);
-        bd.setColor(pc(0xFFD6EA, 0xFF7A10, FX_LINE), Graphics.COLOR_TRANSPARENT);
+        bd.setColor(wish ? 0xFFD23F : pc(0xFFD6EA, 0xFF7A10, FX_LINE), Graphics.COLOR_TRANSPARENT);
         bd.setPenWidth(1);
         bd.drawRectangle(9, 8, 176, 23);
-        bd.setColor(pc(Graphics.COLOR_WHITE, 0xFFB347, FX_TXT), Graphics.COLOR_TRANSPARENT);
-        bd.drawText(97, 19, ft, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        if (wish) {
+            drawTinyGoldStar(bd, 21, 19, 5);
+            drawTinyGoldStar(bd, 173, 19, 5);
+        }
+        bd.setColor(wish ? 0xFFE26E : pc(Graphics.COLOR_WHITE, 0xFFB347, FX_TXT), Graphics.COLOR_TRANSPARENT);
+        bd.drawText(97, 19, ft, showTxt, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         var xf = new Graphics.AffineTransform();
         xf.rotate(-0.06);
         xf.translate(-98.0, -21.0);
@@ -1212,20 +1643,21 @@ class CostaView extends WatchUi.WatchFace {
     private function drawStarsAt(dc as Graphics.Dc, stress as Number, sec as Number, x0 as Number, y0 as Number) as Void {
         var lit = 1 + stress / 25;
         if (lit > 5) { lit = 5; }
-        var blink = stress >= 75 && sec % 2 == 0;
+        // Pulso suave de tom/brilho no estresse alto (nunca apaga todas as estrelas de golpe).
+        var dim = stress >= 75 && sec % 2 == 0;
         for (var i = 0; i < 5; i++) {
-            var on = i < lit && !blink;
+            var on = i < lit;
             if (_theme) {
-                drawSkull(dc, x0 + i * 24, y0, on);
+                drawSkull(dc, x0 + i * 24, y0, on, on && dim);
             } else if (_scene >= 2) {
-                drawFxIcon(dc, x0 + i * 24, y0, on);
+                drawFxIcon(dc, x0 + i * 24, y0, on, on && dim);
             } else {
-                drawStar(dc, x0 + i * 24, y0, 9, on);
+                drawStar(dc, x0 + i * 24, y0, 9, on, on && dim);
             }
         }
     }
 
-    private function drawStar(dc as Graphics.Dc, cx as Number, cy as Number, r as Number, filled as Boolean) as Void {
+    private function drawStar(dc as Graphics.Dc, cx as Number, cy as Number, r as Number, filled as Boolean, dim as Boolean) as Void {
         var pts = [] as Array<[Numeric, Numeric]>;
         for (var i = 0; i < 10; i++) {
             var a = -Math.PI / 2 + i * Math.PI / 5;
@@ -1233,7 +1665,8 @@ class CostaView extends WatchUi.WatchFace {
             pts.add([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]);
         }
         if (filled) {
-            dc.setColor(_hot ? 0xFF3B3B : tc(Graphics.COLOR_WHITE, 0xFF9A2E), Graphics.COLOR_TRANSPARENT);
+            var col = _hot ? (dim ? 0xA81828 : 0xFF3B3B) : tc(Graphics.COLOR_WHITE, 0xFF9A2E);
+            dc.setColor(col, Graphics.COLOR_TRANSPARENT);
             dc.fillPolygon(pts);
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         } else {

@@ -3,6 +3,9 @@
     <iq:application id="9e0f5c741214492cbee92abdeddd076e" type="watchface" name="@Strings.AppName" entry="PainelApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="5.0.0">
         <iq:products>
             <iq:product id="vivoactive6"/>
+            <iq:product id="fenix843mm"/>
+            <iq:product id="fenix847mm"/>
+            <iq:product id="fenix8pro47mm"/>
         </iq:products>
         <iq:permissions>
             <iq:uses-permission id="SensorHistory"/>
