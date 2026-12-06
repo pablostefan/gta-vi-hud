@@ -61,6 +61,7 @@ class CostaView extends WatchUi.WatchFace {
     private var _evtMode as Number = 0; // 0 inativo, 1 Combo Horas Iguais, 2 Deslize+Sonar (troca de hora)
     private var _evtMark as String = "";
     private var _evtLastT as Number = -1;
+    private var _evtStartMs as Number = 0;
     private var _evtSlideDone as Boolean = false;
     private var _evtWish as Boolean = false;
     private var _evtStarMask as Number = 0;
@@ -223,10 +224,33 @@ class CostaView extends WatchUi.WatchFace {
     }
 
     function onShow() as Void {
+        _sleeping = false;
+        _awakeTicks = 0;
+        _lastSec = -1;
+        stopEventAnim();
+        resetKeys();
+        showSmall(true);
+        syncScene();
         playLoop();
+        WatchUi.requestUpdate();
+    }
+
+    function onHide() as Void {
+        stopEventAnim();
+        var a = _anim;
+        if (a != null) {
+            a.stop();
+        }
+        resetKeys();
+        _lastSec = -1;
     }
 
     function onLayout(dc as Graphics.Dc) as Void {
+        if (_time.size() > 0) {
+            resetKeys();
+            _lastSec = -1;
+            return;
+        }
         var a = _anim;
         var h = _hud;
         if (a != null && h != null) {
@@ -333,7 +357,11 @@ class CostaView extends WatchUi.WatchFace {
                 _awakeTicks++;
             }
             if (_evtMode != 0) {
-                drawEventFrame(clock.sec);
+                if (System.getTimer() - _evtStartMs > 4500) {
+                    onEvtDone();
+                } else {
+                    drawEventFrame(clock.sec);
+                }
             }
             _prevHour = clock.hour;
             _prevTimeStr = timeStr;
@@ -723,6 +751,7 @@ class CostaView extends WatchUi.WatchFace {
         _evtMode = mode;
         _evtMark = mark;
         _evtLastT = -1;
+        _evtStartMs = System.getTimer();
         _evtSlideDone = false;
         _evtWish = false;
         _evtStarMask = 0;
@@ -1094,6 +1123,7 @@ class CostaView extends WatchUi.WatchFace {
         _ageKey = "";
         _dataKey = "";
         _fxKey = "";
+        _tapeKey = "";
     }
 
     private function smallLayers() as Array<WatchUi.Layer> {
