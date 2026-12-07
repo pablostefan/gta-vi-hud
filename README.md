@@ -14,6 +14,9 @@
 
 > **GTA VI HUD** é um mostrador animado Connect IQ escrito em **Monkey C** para o **Garmin vívoactive 6** (`vivoactive6` · 390×390 AMOLED · SDK 9.3.0). Une animação contínua a **10 fps**, HUD inspirado em jogos de mundo aberto, **6 cenas sazonais automáticas** e **modo estresse reativo (≥ 75)** — estruturado em **7 camadas independentes** para manter o framerate liso com **0 repinturas de tela cheia por segundo**.
 
+- **Por que 7 camadas**: o Connect IQ impõe limites rígidos de memória e bateria em animações a 10 fps; isolar micro-camadas evita repintar a tela AMOLED inteira a cada frame.
+- **Status & Compatibilidade**: projeto pessoal ativo, exclusivo para **Garmin vívoactive 6 (`390×390`)** com SDK 9.3.0 (outros relógios exigem adaptar coordenadas e recursos).
+
 ---
 
 ## 🎬 Vídeo de prévia
